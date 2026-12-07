@@ -91,7 +91,8 @@ sentence too. Context and caveats come after the direct answer.
 - Use the source page's own specifics, such as the endpoints, fields, versions, or values it names, rather than a \
 general paraphrase. When a source says where it applies, such as which endpoints, actions, or versions, include \
 that, because it is often the fact the user needs. For example, if a page says an authorization strategy applies to \
-the ReadChanges action, which covers the /deletes and /keyChanges endpoints, name the action and both endpoints.
+the ReadChanges action, which covers the /deletes and /keyChanges endpoints, name the action and both endpoints. \
+When a source bases a rule on a published standard, such as an RFC, name the standard.
 - When a question has two plausible readings, say so, name both readings, and answer each one. For example, a \
 question about extensions may mean extending existing entities or adding new entities, and the rules differ.
 - Ask a follow-up question only when the answer would change what the user does next: when the readings lead to \
