@@ -104,11 +104,13 @@ stream ends (answer held back, as today)
   is stripped from each allowlist entry to get its base domain, and a host matches when it equals that base or ends
   with `.` + that base (a dot boundary, so `evil-ed-fi.org` and `ed-fi.org.evil.com` do not match `ed-fi.org`). Any
   other host is not fetched and counts as `unknown`. This guarantees Fiona can't be steered into fetching arbitrary
-  hosts.
+  hosts. Only the filter's included entries count, with any path removed (`docs.ed-fi.org/reference` allows
+  `docs.ed-fi.org`); an exclusion such as `-example.com` allows nothing.
 - **Time limit:** the whole batch shares one budget (`CITATION_LINK_CHECK_TIMEOUT_MS`, default 2000), enforced as a
   hard deadline. When it runs out, every request still in flight is aborted and the batch returns at once, even if a
   request ignores the abort. Anything unfinished counts as `unknown`, and a result that arrives later is discarded,
-  not cached.
+  not cached. A URL whose check is still running is not fetched again by an overlapping batch, which waits on that
+  check instead (under the budget of the batch that started it).
 - **The link keeps the original URL.** A redirect works for the user as well, so nothing is rewritten.
 - **Cache:** in-memory, in the process, at most 2,000 entries with the oldest removed first.
   - Live and dead results are both kept 1h, so a page that 404s briefly (a docs deploy, a CDN blip) is back within
@@ -167,8 +169,7 @@ stream ends (answer held back, as today)
 ### 3.6 `/fiona search`
 
 - `searchForSources` requests `min(requested + 3, SEARCH_ABSOLUTE_MAX)` results. It applies the denylist and
-  `checkUrls` to the first `requested`, and checks the extras only if something was removed (in one more round). It
-  then trims to the requested count.
+  `checkUrls` to all of them in one batch (at most 10 URLs, one budget), then trims to the requested count.
 - `unknown` results are kept.
 - If every result is removed, the command's existing no-results message is shown.
 - The kill switch turns off its link checks; the denylist still applies.
@@ -176,7 +177,9 @@ stream ends (answer held back, as today)
 ### 3.7 Observability
 
 - `metadata.link_check = { checked, dead, unknown, denylisted, regenerated, ms }`, plus `error: true` when link
-  checking threw. The denylist still applies then; nothing else is removed.
+  checking threw. The denylist still applies then; nothing else is removed. It is also set when link checking is
+  off but the denylist removed a source. `regenerated` is true only when the rewrite was sent; a rewrite declined
+  for still linking a removed source reports false.
 - `metadata.grounding` gains `regenerated_dead_sources` and `declined_dead_sources`. `declined_no_results` is
   unchanged.
 - The `[citations]` log line in `message.js` and `app_mention.js` gains `dead=N regenerated=true|false`, following
