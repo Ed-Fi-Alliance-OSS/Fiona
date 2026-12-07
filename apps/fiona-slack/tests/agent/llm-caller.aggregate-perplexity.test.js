@@ -1093,9 +1093,13 @@ describe('callLLM returns botText alongside metadata', () => {
     expect(system).toContain('"the Ed-Fi Data Standard specifically says"');
 
     // A prompt that uses bare "Ed-Fi" teaches the habit it forbids. Only the rule's
-    // own quotes are exempt: the word itself, and the example of what not to write.
-    // Any other quoted text is scanned, so a quoted instruction can't slip through.
-    const unquoted = system.replaceAll('"Ed-Fi specifically says"', '""').replaceAll('"Ed-Fi"', '""');
+    // own quotes are exempt: the word itself, the example of what not to write, and the
+    // example of a bare version a user might write. Any other quoted text is scanned, so a
+    // quoted instruction can't slip through.
+    const unquoted = system
+      .replaceAll('"Ed-Fi specifically says"', '""')
+      .replaceAll('"Ed-Fi 5"', '""')
+      .replaceAll('"Ed-Fi"', '""');
     const bareUses = [
       ...unquoted.matchAll(
         /Ed-Fi(?! (?:Data Standard|Alliance|ODS\/API|API|Technology Suite|specifications|AI)\b)/g,
