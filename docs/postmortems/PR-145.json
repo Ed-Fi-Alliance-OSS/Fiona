@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 2,
+  "prNumber": 145,
+  "title": "build(deps): bump the npm_and_yarn group across 2 directories with 1 update",
+  "state": "merged",
+  "jiraKey": null,
+  "authorKind": "dependabot",
+  "stats": {
+    "additions": 141,
+    "deletions": 67,
+    "changedFiles": 4,
+    "commits": 1,
+    "reviewCycles": 1,
+    "reviewComments": 0,
+    "timeToFirstGreenCiMinutes": 2,
+    "timeToMergeMinutes": 36713,
+    "ciRuns": {
+      "total": 3,
+      "failed": 0,
+      "cancelled": 0
+    },
+    "ciFailures": {
+      "lint": 0,
+      "test": 0,
+      "build": 0,
+      "other": 0
+    },
+    "ciSkipped": {
+      "lint": 0,
+      "test": 0,
+      "build": 0
+    }
+  },
+  "changeShape": {
+    "languages": {
+      "json": 4
+    },
+    "testToSourceRatio": null,
+    "docsTouched": false,
+    "depsManifestTouched": true
+  },
+  "signal": {
+    "commentClasses": {
+      "nit": 0,
+      "correctness": 0,
+      "rework": 0
+    },
+    "followupCommits": {
+      "fix": 0,
+      "feature": 0
+    },
+    "reworkAfterReview": false
+  },
+  "participants": [
+    {
+      "role": "author",
+      "kind": "dependabot",
+      "association": "AUTHOR"
+    },
+    {
+      "role": "human-reviewer",
+      "kind": "human",
+      "association": "CONTRIBUTOR"
+    }
+  ],
+  "capturedAt": "2026-12-07T15:54:00.933Z"
+}
