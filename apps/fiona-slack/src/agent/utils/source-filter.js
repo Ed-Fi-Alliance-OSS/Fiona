@@ -31,21 +31,45 @@ export function urlKey(url) {
 /** The page a URL points to: its urlKey without the #fragment. */
 export const pageKey = (url) => urlKey(url).split('#')[0];
 
-const URL_IN_TEXT = /https?:\/\/[^\s<>\[\]]+/g;
-const TRAILING_PUNCTUATION = /[.,;:!?'"*_`]+$/;
+const URL_IN_TEXT = /https?:\/\/[^\s<>[\]]+/g;
+// Never part of a URL as written (a quote or backtick must be percent-encoded).
+const TRAILING_PUNCTUATION = /[.,;:!?"`]+$/;
+// Can end a real URL path (".../page_"), so they are trimmed only when the same
+// character opens a wrapper earlier on the line, as in `*https://...*` or
+// `_see https://..._`.
+const WRAPPERS = new Set(['*', '_', "'"]);
+// Where a wrapper can open: at the start of the line or after a space or an
+// opening bracket, never inside a word (the `_` in `[old_guide](...)`).
+const OPENS_AFTER = /[\s([{>]/;
 
 const count = (text, char) => text.split(char).length - 1;
+
+/** True when `char` opens a wrapper (emphasis or a quote) somewhere in `before`. */
+function opensWrapper(before, char) {
+  for (let i = before.indexOf(char); i !== -1; i = before.indexOf(char, i + 1)) {
+    if (i === 0 || OPENS_AFTER.test(before[i - 1])) return true;
+  }
+  return false;
+}
 
 /**
  * A URL as matched in text, without the punctuation or markdown after it. A
  * closing parenthesis stays only when the URL opened it, as in `/old_(guide)`;
  * one that closes a markdown link or an aside is dropped.
+ *
+ * @param {string} match - The matched URL text
+ * @param {string} before - The text on the same line before the match
  */
-function trimUrl(match) {
-  let url = match.replace(TRAILING_PUNCTUATION, '');
-  while (url.endsWith(')') && count(url, ')') > count(url, '(')) {
-    url = url.slice(0, -1).replace(TRAILING_PUNCTUATION, '');
-  }
+function trimUrl(match, before) {
+  let url = match;
+  let previous;
+  do {
+    previous = url;
+    url = url.replace(TRAILING_PUNCTUATION, '');
+    const last = url.at(-1);
+    if (WRAPPERS.has(last) && opensWrapper(before, last)) url = url.slice(0, -1);
+    if (url.endsWith(')') && count(url, ')') > count(url, '(')) url = url.slice(0, -1);
+  } while (url !== previous);
   return url;
 }
 
@@ -56,7 +80,9 @@ function trimUrl(match) {
  * @returns {string[]}
  */
 export function urlsInText(text) {
-  return [...text.matchAll(URL_IN_TEXT)].map(([match]) => trimUrl(match));
+  return [...text.matchAll(URL_IN_TEXT)].map(({ 0: match, index }) =>
+    trimUrl(match, text.slice(text.lastIndexOf('\n', index) + 1, index)),
+  );
 }
 
 /**

@@ -5,7 +5,7 @@
 
 import { describe, expect, it } from '@jest/globals';
 
-const { filterSources, isDenylisted, parseDenylist, urlKey } = await import(
+const { filterSources, isDenylisted, parseDenylist, urlKey, urlsInText } = await import(
   '../../../src/agent/utils/source-filter.js'
 );
 
@@ -94,5 +94,31 @@ describe('filterSources', () => {
   it('keeps a source that has no verdict', () => {
     const { kept } = filterSources([sources[0]], new Map(), []);
     expect(kept).toEqual([sources[0]]);
+  });
+});
+
+describe('urlsInText', () => {
+  const PAGE = 'https://docs.ed-fi.org/page_';
+  const GONE = 'https://www.ed-fi.org/blog/gone/';
+
+  it.each([
+    ['a bare URL ending in sentence punctuation', `See ${GONE}.`, GONE],
+    ['a markdown link', `[old](${GONE})`, GONE],
+    ['a markdown link followed by a citation', `[old guide](${GONE})[1]`, GONE],
+    ['a URL in backticks', `See \`${GONE}\`.`, GONE],
+    ['a URL in bold', `See *${GONE}*.`, GONE],
+    ['a URL inside italic text', `_Moved from ${GONE}_`, GONE],
+    ['a URL in single quotes', `'${GONE}'`, GONE],
+    ['a URL whose path ends in an underscore', `See ${PAGE}.`, PAGE],
+    ['a markdown link to a path ending in an underscore', `[old_guide](${PAGE})`, PAGE],
+    ['a URL ending in an underscore after a snake_case word', `use snake_case at ${PAGE}`, PAGE],
+    ['a URL whose path ends in an apostrophe', "See https://docs.ed-fi.org/team'", "https://docs.ed-fi.org/team'"],
+    ['a URL with its own parentheses', 'See https://docs.ed-fi.org/old_(guide).', 'https://docs.ed-fi.org/old_(guide)'],
+  ])('reads %s', (_label, text, url) => {
+    expect(urlsInText(text)).toEqual([url]);
+  });
+
+  it('looks for an opening wrapper only on the URL’s own line', () => {
+    expect(urlsInText(`_note_\n${PAGE}`)).toEqual([PAGE]);
   });
 });
