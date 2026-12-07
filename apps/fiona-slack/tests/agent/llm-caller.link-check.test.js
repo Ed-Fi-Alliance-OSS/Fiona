@@ -166,6 +166,21 @@ describe('link check: dead or retired sources the answer does not cite', () => {
     expect(mockCreate).toHaveBeenCalledTimes(1);
   });
 
+  // The Sources block renders from citation_index, so a decline must not keep
+  // the dead URLs a model-written source list mapped.
+  it('clears citation metadata when every source is removed', async () => {
+    mockFetchDead(DEAD);
+    mockCreate.mockResolvedValueOnce(
+      makeStream([{ text: `Claim [1].\n\nSources:\n[1] ${DEAD}`, searchResults: results([DEAD, RETIRED]) }]),
+    );
+    const streamer = makeStreamer(makeMetadata());
+    await callPerplexityChat(streamer, USER);
+    const metadata = streamer.__citation_metadata;
+    expect(metadata.grounding).toBe('declined_no_results');
+    expect(metadata.citation_index).toEqual({});
+    expect(metadata.cited_markers).toEqual([]);
+  });
+
   // Review Focus 2: a site outage must not strip or decline answers.
   it('sends the answer unchanged when every check fails', async () => {
     const stream = () => makeStream([{ text: 'A [1] and B [2].', searchResults: results([LIVE_A, DEAD]) }]);

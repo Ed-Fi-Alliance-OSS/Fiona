@@ -161,8 +161,9 @@ decline is sent with `grounding: 'declined_empty_answer'`, rather than a
 Sources block with no answer. This applies whether or not link checking is on.
 A reply that had no text to begin with is a failed generation, not a decline:
 it is returned empty, so the existing `llm_empty` handling applies. `/fiona search` drops dead
-results the same way. It asks for 3 extra results but checks only the requested
-number, and checks the extras only if something was dropped. The `[citations]` log line gains `dead=` and
+results the same way. It asks for 3 extra results and checks all of them in one
+batch (at most 10 URLs), so the user waits at most one link-check budget; the kept
+results are trimmed to the requested count. The `[citations]` log line gains `dead=` and
 `regenerated=`. Setting `CITATION_LINK_CHECK_ENABLED=false` turns off the
 link checks and rewrites; retired prefixes are still dropped (set
 `CITATION_PATH_DENYLIST=` to empty to stop that too). If link checking itself fails, no source is dropped as dead, but retired
