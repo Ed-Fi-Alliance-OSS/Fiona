@@ -99,6 +99,8 @@ stream ends (answer held back, as today)
   - 404 or 410 → `dead`.
   - A final 2xx (after following any 3xx) → `live`.
   - 5xx, a timeout, or a network error → `unknown`.
+  - A redirect into a `CITATION_PATH_DENYLIST` path → `retired`; the target is not fetched, and the source is
+    dropped as denylisted (counted in `link_check.denylisted`).
 - **Unknown counts as live.** A docs outage or a slow site must not drop every source and decline every answer.
 - **Host allowlist:** only hosts on `PERPLEXITY_DOMAIN_FILTER` **and their subdomains** are fetched. A leading `www.`
   is stripped from each allowlist entry to get its base domain, and a host matches when it equals that base or ends
@@ -110,7 +112,9 @@ stream ends (answer held back, as today)
   hard deadline. When it runs out, every request still in flight is aborted and the batch returns at once, even if a
   request ignores the abort. Anything unfinished counts as `unknown`, and a result that arrives later is discarded,
   not cached. A URL whose check is still running is not fetched again by an overlapping batch, which waits on that
-  check instead (under the budget of the batch that started it).
+  check instead. The shared check is bounded by the deadline of the batch that started it: at that deadline it
+  settles as `unknown` and is released, even if its request ignores the abort, so a later answer checks the URL
+  afresh and no late verdict is cached.
 - **The link keeps the original URL.** A redirect works for the user as well, so nothing is rewritten.
 - **Cache:** in-memory, in the process, at most 2,000 entries with the oldest removed first.
   - Live and dead results are both kept 1h, so a page that 404s briefly (a docs deploy, a CDN blip) is back within

@@ -166,6 +166,16 @@ describe('checkUrls host allowlist', () => {
 });
 
 describe('checkUrls redirects', () => {
+  it('reports a redirect into a retired path as retired, without fetching the target', async () => {
+    const retired = 'https://www.ed-fi.org/what-is-ed-fi-old/mission/';
+    const fetchImpl = fakeFetch({ [`${DOCS}/a`]: { status: 301, location: retired } });
+    const verdicts = await check([`${DOCS}/a`], fetchImpl, {
+      isRetired: (url) => url.includes('/what-is-ed-fi-old/'),
+    });
+    expect(fetchImpl.mock.calls.map(([url]) => url)).toEqual([`${DOCS}/a`]);
+    expect(verdicts.get(`${DOCS}/a`)).toBe('retired');
+  });
+
   it('follows a redirect within the allowlist and takes the final status', async () => {
     const fetchImpl = fakeFetch({
       [`${DOCS}/old`]: { status: 301, location: '/new/' },
@@ -323,6 +333,42 @@ describe('checkUrls cache', () => {
       `HEAD ${DOCS}/gone`,
       `HEAD ${DOCS}/other`,
     ]);
+  });
+
+  describe('when a request ignores the abort', () => {
+    const never = () => new Promise(() => {});
+    const ok = { status: 200, headers: new Headers(), body: { cancel: jest.fn() } };
+
+    it('drops the stuck shared check at its deadline, so a later batch checks again', async () => {
+      const fetchImpl = jest.fn().mockImplementationOnce(never).mockResolvedValue(ok);
+      const first = await check([`${DOCS}/a`], fetchImpl, { timeoutMs: 20 });
+      expect(first.get(`${DOCS}/a`)).toBe('unknown');
+
+      const second = await check([`${DOCS}/a`], fetchImpl);
+      expect(fetchImpl).toHaveBeenCalledTimes(2);
+      expect(second.get(`${DOCS}/a`)).toBe('live');
+    });
+
+    it('gives a batch sharing the check "unknown" at the starting batch\'s deadline, and caches nothing', async () => {
+      let finish;
+      const fetchImpl = jest
+        .fn()
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              finish = () => resolve({ ...ok, status: 404 });
+            }),
+        )
+        .mockResolvedValue(ok);
+      const first = check([`${DOCS}/a`], fetchImpl, { timeoutMs: 20 });
+      const second = check([`${DOCS}/a`], fetchImpl);
+      expect((await first).get(`${DOCS}/a`)).toBe('unknown');
+      finish(); // The late 404 arrives after the starting batch's deadline.
+      expect((await second).get(`${DOCS}/a`)).toBe('unknown');
+
+      const third = await check([`${DOCS}/a`], fetchImpl);
+      expect(third.get(`${DOCS}/a`)).toBe('live');
+    });
   });
 
   it('never caches unknown', async () => {

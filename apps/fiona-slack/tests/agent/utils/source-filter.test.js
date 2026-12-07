@@ -91,6 +91,13 @@ describe('filterSources', () => {
     expect(removed[0].reason).toBe('denylisted');
   });
 
+  it('removes a source that redirects into a retired path as denylisted', () => {
+    const redirected = new Map([['https://docs.ed-fi.org/live/', 'retired']]);
+    const { kept, removed } = filterSources([sources[0]], redirected, []);
+    expect(kept).toEqual([]);
+    expect(removed).toEqual([{ url: 'https://docs.ed-fi.org/live/', id: 1, reason: 'denylisted' }]);
+  });
+
   it('keeps a source that has no verdict', () => {
     const { kept } = filterSources([sources[0]], new Map(), []);
     expect(kept).toEqual([sources[0]]);

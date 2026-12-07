@@ -121,10 +121,11 @@ export function isDenylisted(url, denylist) {
 /**
  * Split sources into those Fiona may cite and those it must drop. Order and
  * original ids are preserved, because inline [n] markers refer to those ids.
- * A source with no verdict, or an "unknown" one, is kept.
+ * A source with no verdict, or an "unknown" one, is kept. A "retired" verdict
+ * (the page redirects into a denylisted path) counts as denylisted.
  *
  * @param {Array<{url: string, id?: number}>} sources
- * @param {Map<string, 'live' | 'dead' | 'unknown'>} verdicts
+ * @param {Map<string, 'live' | 'dead' | 'retired' | 'unknown'>} verdicts
  * @param {string[]} denylist - From parseDenylist
  * @returns {{ kept: Array<Object>, removed: Array<{ url: string, id?: number, reason: 'dead' | 'denylisted' }> }}
  */
@@ -132,7 +133,7 @@ export function filterSources(sources, verdicts, denylist) {
   const kept = [];
   const removed = [];
   for (const source of sources) {
-    if (isDenylisted(source.url, denylist)) {
+    if (isDenylisted(source.url, denylist) || verdicts.get(source.url) === 'retired') {
       removed.push({ url: source.url, id: source.id, reason: 'denylisted' });
     } else if (verdicts.get(source.url) === 'dead') {
       removed.push({ url: source.url, id: source.id, reason: 'dead' });

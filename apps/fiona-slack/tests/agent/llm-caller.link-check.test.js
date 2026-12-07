@@ -227,6 +227,26 @@ describe('link check: a cited source is dead', () => {
     expect(metadata.link_check.regenerated).toBe(true);
   });
 
+  it('drops a source that redirects into a retired path, without fetching it, and rewrites', async () => {
+    const MOVED = 'https://docs.ed-fi.org/moved/';
+    globalThis.fetch = jest.fn(async (url) =>
+      url === MOVED
+        ? { status: 301, headers: new Headers({ location: RETIRED }) }
+        : { status: 200, headers: new Headers() },
+    );
+    mockCreate
+      .mockResolvedValueOnce(makeStream([{ text: 'Mission [2].', searchResults: results([LIVE_A, MOVED]) }]))
+      .mockResolvedValueOnce(completed('Current [1].'));
+    const streamer = makeStreamer(makeMetadata());
+    await callPerplexityChat(streamer, USER);
+
+    const metadata = streamer.__citation_metadata;
+    expect(globalThis.fetch.mock.calls.map(([url]) => url)).not.toContain(RETIRED);
+    expect(metadata.sources.map((s) => s.url)).toEqual([LIVE_A]);
+    expect(streamer._appended).toEqual([`Current [[1]](${LIVE_A}).`]);
+    expect(metadata.link_check).toEqual(expect.objectContaining({ dead: 0, denylisted: 1, regenerated: true }));
+  });
+
   it('rewrites when the answer cites a denylisted source', async () => {
     mockFetchDead();
     mockCreate

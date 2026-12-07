@@ -518,11 +518,15 @@ function promptsToInputItems(prompts) {
     .filter(Boolean);
 }
 
-/** HEAD-check these URLs within the link-check budget. */
+/**
+ * HEAD-check these URLs within the link-check budget. A URL that redirects
+ * into a retired path comes back "retired" and is dropped as denylisted.
+ */
 function checkSourceUrls(urls) {
   return checkUrls(urls, {
     timeoutMs: CITATION_LINK_CHECK_TIMEOUT_MS,
     allowedHosts: LINK_CHECK_HOSTS,
+    isRetired: (url) => isDenylisted(url, CITATION_PATH_DENYLIST),
   });
 }
 
@@ -571,8 +575,8 @@ function linksAny(resolved, urls) {
 
 /**
  * Drop sources Fiona must not cite: retired paths (never fetched, and dropped
- * even when link checking is off) and pages that return 404 or 410. Pages the
- * check cannot confirm are kept.
+ * even when link checking is off), pages that redirect into one, and pages
+ * that return 404 or 410. Pages the check cannot confirm are kept.
  *
  * @param {Array<import('./utils/source-normalizer.js').NormalizedSource>} sources
  * @param {{ warn?: (msg: string) => void }} [logger]
@@ -597,7 +601,8 @@ async function validateSources(sources, logger, { checkLinks = true, known = new
     checked: checkLinks ? new Set(toCheck).size : 0,
     dead: count('dead'),
     unknown: count('unknown'),
-    denylisted: listed.removed.length,
+    // Retired paths, and pages that redirect into one.
+    denylisted: listed.removed.length + count('retired'),
   };
   if (removed.length > 0) {
     logger?.warn?.(

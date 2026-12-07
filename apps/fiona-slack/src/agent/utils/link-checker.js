@@ -14,7 +14,9 @@
  * answer.
  *
  * Redirects are followed one hop at a time (at most 5), and each target must
- * also be an allowed host; a redirect off the allowlist is "unknown".
+ * also be an allowed host; a redirect off the allowlist is "unknown". A
+ * redirect into a retired path (the caller's denylist) is "retired", and the
+ * caller drops the source as it would a denylisted one.
  *
  * Imports nothing from the agent layer, so it can be tested on its own.
  */
@@ -75,12 +77,16 @@ function verdictFor(status) {
   return 'unknown';
 }
 
+// finalStatus() result for a redirect into a retired path.
+const RETIRED = 'retired';
+
 /**
  * Fetch `url` and return the final status, following redirects by hand so
  * every hop is held to the allowlist: a page redirecting off the allowed hosts
- * (or looping) is never fetched, and returns null ("unknown").
+ * (or looping) is never fetched, and returns null ("unknown"). A redirect into
+ * a retired path is not fetched either, and returns RETIRED.
  */
-async function finalStatus(url, method, signal, fetchImpl, allowedBases) {
+async function finalStatus(url, method, signal, fetchImpl, allowedBases, isRetired) {
   const init = { method, redirect: 'manual', signal, headers: { 'User-Agent': LINK_CHECK_USER_AGENT } };
   let current = url;
   for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
@@ -96,16 +102,18 @@ async function finalStatus(url, method, signal, fetchImpl, allowedBases) {
     if (!location) return response.status;
     current = new URL(location, current).href;
     if (!isAllowedHost(current, allowedBases)) return null;
+    if (isRetired(current)) return RETIRED;
   }
   return null;
 }
 
-async function probe(url, signal, fetchImpl, allowedBases) {
-  let status = await finalStatus(url, 'HEAD', signal, fetchImpl, allowedBases);
+async function probe(url, signal, fetchImpl, allowedBases, isRetired) {
+  let status = await finalStatus(url, 'HEAD', signal, fetchImpl, allowedBases, isRetired);
   // A refused HEAD gets the real status from GET; a dead one is confirmed by it.
   if (HEAD_REFUSED.has(status) || verdictFor(status) === 'dead') {
-    status = await finalStatus(url, 'GET', signal, fetchImpl, allowedBases);
+    status = await finalStatus(url, 'GET', signal, fetchImpl, allowedBases, isRetired);
   }
+  if (status === RETIRED) return 'retired';
   return status === null ? 'unknown' : verdictFor(status);
 }
 
@@ -116,11 +124,16 @@ async function probe(url, signal, fetchImpl, allowedBases) {
  * @param {Object} options
  * @param {number} options.timeoutMs - Budget for the whole batch, a hard deadline; checks still running when it ends are "unknown"
  * @param {string[]} options.allowedHosts - Only these hosts and their subdomains are fetched (a leading www. is ignored), redirect targets included; others are "unknown"
+ * @param {(url: string) => boolean} [options.isRetired] - True for a retired page (the caller's denylist); a URL
+ *   that redirects to one is "retired", and the redirect target is not fetched
  * @param {typeof fetch} [options.fetchImpl]
  * @param {() => number} [options.now]
- * @returns {Promise<Map<string, 'live' | 'dead' | 'unknown'>>}
+ * @returns {Promise<Map<string, 'live' | 'dead' | 'retired' | 'unknown'>>}
  */
-export async function checkUrls(urls, { timeoutMs, allowedHosts, fetchImpl = globalThis.fetch, now = Date.now }) {
+export async function checkUrls(
+  urls,
+  { timeoutMs, allowedHosts, isRetired = () => false, fetchImpl = globalThis.fetch, now = Date.now },
+) {
   const verdicts = new Map();
   const allowedBases = allowedHosts.map(bareHost);
   const controller = new AbortController();
@@ -152,12 +165,19 @@ export async function checkUrls(urls, { timeoutMs, allowedHosts, fetchImpl = glo
     checking.push(url);
     let probing = inflight.get(url);
     if (!probing) {
-      probing = probe(url, controller.signal, fetchImpl, allowedBases).catch(() => 'unknown');
-      inflight.set(url, probing);
-      const settled = probing;
-      settled.then(() => {
-        if (inflight.get(url) === settled) inflight.delete(url);
+      // Bounded by this batch's deadline, even if a request ignores the abort:
+      // then it settles as "unknown" and leaves `inflight`, so a batch sharing
+      // it never caches a verdict reached after the deadline, and a later
+      // answer starts a fresh check instead of waiting on a stuck one.
+      const shared = Promise.race([
+        probe(url, controller.signal, fetchImpl, allowedBases, isRetired).catch(() => 'unknown'),
+        budgetEnded.then(() => 'unknown'),
+      ]);
+      inflight.set(url, shared);
+      shared.then(() => {
+        if (inflight.get(url) === shared) inflight.delete(url);
       });
+      probing = shared;
     }
     pending.push(
       probing.then((verdict) => {
