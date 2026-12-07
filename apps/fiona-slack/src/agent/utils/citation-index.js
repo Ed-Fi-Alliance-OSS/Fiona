@@ -122,8 +122,9 @@ function makeResultUrlResolver(sources) {
  * A list headed "Sources" / "References" / "Citations" is every `[n]` line
  * under the heading, blank lines between entries allowed; a line that names a
  * page without a URL is still part of it, and its marker stays unlinked. A
- * headed list with no URL at all is kept: it may be steps, and deleting it
- * would leave its markers unexplained. Unheaded, the whole trailing run of
+ * headed list with no URL at all is kept in the text, since it may be steps
+ * and deleting it would leave its markers unexplained; its markers stay
+ * unlinked too, because the model numbered them itself. Unheaded, the whole trailing run of
  * `[n]` lines (blank lines between entries allowed) must carry URLs, every one
  * of its numbers must be cited earlier in the answer AND every one of its URLs
  * must be a search result. A closing list of numbered steps with links fails
@@ -133,7 +134,7 @@ function makeResultUrlResolver(sources) {
  *
  * @param {string} text - Raw answer text
  * @param {(url: string) => string | undefined} resolveResultUrl - From makeResultUrlResolver
- * @returns {{ text: string, urlByMarker: Map<number, string | null> } | null} Text without the list, and the model's marker -> URL (null for a line without one); null when there is no list
+ * @returns {{ text: string, urlByMarker: Map<number, string | null> } | null} Text without the list (with it, for a headed list with no URL at all), and the model's marker -> URL (null for a line without one); null when there is no list
  */
 function extractModelSourceList(text, resolveResultUrl) {
   const lines = text.split('\n');
@@ -160,7 +161,8 @@ function extractModelSourceList(text, resolveResultUrl) {
   if (hasEntries && headingCut > 0 && MODEL_LIST_HEADING.test(lines[headingCut - 1])) {
     const urlByMarker = listFrom(start);
     if (![...urlByMarker.values()].some(Boolean)) {
-      return null;
+      // Keep the list as text, but still read its markers as the model's own.
+      return { text, urlByMarker };
     }
     const answer = lines.slice(0, headingCut - 1).join('\n');
     return { text: answer.trimEnd(), urlByMarker };

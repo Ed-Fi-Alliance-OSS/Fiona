@@ -157,20 +157,21 @@ describe('resolveCitations', () => {
       );
     });
 
-    it('keeps a headed list with no URLs at all, falling back to result-id linking', () => {
-      const { botText } = run('A [1]. B [2].\n\nSources:\n[1] Ed-Fi docs home\n[2] Data Standard v5');
+    it('keeps a headed list with no URLs at all, and leaves its markers unlinked', () => {
+      const text = 'A [1]. B [2].\n\nSources:\n[1] Ed-Fi docs home\n[2] Data Standard v5';
+      const { botText, citationIndex, citedMarkers } = run(text);
 
-      expect(botText).toBe(
-        'A [[1]](https://docs.ed-fi.org/one/). B [[2]](https://docs.ed-fi.org/two/).\n\nSources:\n[[1]](https://docs.ed-fi.org/one/) Ed-Fi docs home\n[[2]](https://docs.ed-fi.org/two/) Data Standard v5',
-      );
+      expect(botText).toBe(text);
+      expect(citedMarkers).toEqual([]);
+      // The results are still listed, numbered clear of the model's markers.
+      expect(Object.keys(citationIndex).map(Number)).toEqual([3, 4, 5, 6]);
+      expect(citationIndex[3]).toBe('https://docs.ed-fi.org/one/');
     });
 
     it('keeps a list of steps under a References heading when none of its lines has a URL', () => {
-      const { botText } = run('Do this.\n\nReferences:\n[1] Open the admin app\n[2] Click save');
+      const text = 'Do this.\n\nReferences:\n[1] Open the admin app\n[2] Click save';
 
-      expect(botText).toBe(
-        'Do this.\n\nReferences:\n[[1]](https://docs.ed-fi.org/one/) Open the admin app\n[[2]](https://docs.ed-fi.org/two/) Click save',
-      );
+      expect(run(text).botText).toBe(text);
     });
 
     it('keeps an unheaded trailing list whose URL-less line sits above the linked ones', () => {
