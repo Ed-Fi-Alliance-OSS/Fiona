@@ -30,6 +30,11 @@ const PERPLEXITY_DOMAIN_FILTER = (process.env.PERPLEXITY_DOMAIN_FILTER ?? 'www.e
   .map((d) => d.trim());
 
 // ─── Citation Link Checking (AI-227) ────────────────────────────────────────
+// The hosts the link check may fetch: the domain filter's included entries,
+// without any path. An exclusion ("-example.com") allows nothing, so a filter
+// made only of exclusions leaves this empty and every source "unknown" (kept,
+// never fetched). Entries with a scheme are refused at boot.
+const LINK_CHECK_HOSTS = PERPLEXITY_DOMAIN_FILTER.filter((d) => d && !d.startsWith('-')).map((d) => d.split('/')[0]);
 // Time budget for checking one answer's sources; unfinished checks keep the source.
 const CITATION_LINK_CHECK_TIMEOUT_MS = parsePositiveIntEnv(process.env.CITATION_LINK_CHECK_TIMEOUT_MS, 2000);
 // Limit on the rewrite after a cited source proved dead (measured 1.4-3.6s live).
@@ -305,7 +310,9 @@ export { MetadataLifecycleState };
  *   NO_SOURCES_DECLINE_TEXT was sent instead; "declined_empty_answer" when the answer (or its rewrite) was
  *   empty once a model-written source list was stripped, so NO_SOURCES_DECLINE_TEXT was sent instead.
  * @property {Object} [link_check] - Citation link check summary (AI-227): { checked, dead, unknown, denylisted,
- *   regenerated, ms, error? }. Set whenever link checking ran for this answer. `error: true` means link checking
+ *   regenerated, ms, error? }. Set whenever link checking ran for this answer, and when link checking is off but
+ *   the denylist removed a source (then checked/dead/unknown are 0). regenerated is true only when the rewrite was
+ *   sent: a rewrite declined for still linking a removed source reports false. `error: true` means link checking
  *   itself threw: no source was dropped as dead (checked/dead/unknown are 0), but the denylist still applied, so
  *   denylisted can be non-zero, and regenerated is true if the answer cited a denylisted source and was rewritten.
  * @property {Array<Object>} [search_results] - Optional: raw search results from Perplexity
@@ -515,7 +522,7 @@ function promptsToInputItems(prompts) {
 function checkSourceUrls(urls) {
   return checkUrls(urls, {
     timeoutMs: CITATION_LINK_CHECK_TIMEOUT_MS,
-    allowedHosts: PERPLEXITY_DOMAIN_FILTER,
+    allowedHosts: LINK_CHECK_HOSTS,
   });
 }
 
@@ -546,15 +553,8 @@ function prefetchLinkChecks(results, into) {
  * checking throws, so the denylist still applies.
  */
 function denylistOnly(sources) {
-  const removed = sources
-    .filter((source) => isDenylisted(source.url, CITATION_PATH_DENYLIST))
-    .map((source) => ({ url: source.url, id: source.id, reason: 'denylisted' }));
-  const removedUrls = new Set(removed.map((entry) => entry.url));
-  return {
-    kept: sources.filter((source) => !removedUrls.has(source.url)),
-    removed,
-    stats: { checked: 0, dead: 0, unknown: 0, denylisted: removed.length },
-  };
+  const { kept, removed } = filterSources(sources, new Map(), CITATION_PATH_DENYLIST);
+  return { kept, removed, stats: { checked: 0, dead: 0, unknown: 0, denylisted: removed.length } };
 }
 
 /**
@@ -813,9 +813,13 @@ export async function callPerplexityChat(streamer, prompts, logger) {
       if (regenerated && linksAny(resolved, [...removedUrls])) {
         logger?.warn?.('[citations] rewrite still links a removed source; declining');
         declinedDeadSources = true;
+        // The rewrite is not sent, so it is not reported as one.
+        regenerated = false;
       }
     }
-    if (metadata && linkCheck) {
+    // Recorded whenever link checking ran, and also when only the denylist ran
+    // (kill switch off) but removed something.
+    if (metadata && (linkCheck || stats.denylisted > 0)) {
       metadata.link_check = {
         ...stats,
         regenerated,
@@ -971,8 +975,7 @@ export async function searchForSources(query, { maxSources = SEARCH_MAX_SOURCES,
 
   const cappedMaxSources = clampSearchMaxSources(maxSources);
   // Ask for a few extra, so removing dead or retired results does not leave
-  // the command short (AI-227). Only the first cappedMaxSources are checked;
-  // the extras are checked only to fill gaps.
+  // the command short (AI-227). All of them are checked together.
   const linkCheck = isCitationLinkCheckEnabled();
   const fetchCount = Math.min(cappedMaxSources + 3, SEARCH_ABSOLUTE_MAX);
 
@@ -988,13 +991,9 @@ export async function searchForSources(query, { maxSources = SEARCH_MAX_SOURCES,
     if (Array.isArray(rawResults) && rawResults.length > 0) {
       const { sources } = normalizeSources(rawResults, { maxSources: fetchCount });
       try {
-        const head = sources.slice(0, cappedMaxSources);
-        const { kept } = await validateSources(head, logger, { checkLinks: linkCheck });
-        if (kept.length < cappedMaxSources && sources.length > head.length) {
-          // Something was dropped: check the extras together, in one more round.
-          const extras = await validateSources(sources.slice(head.length), logger, { checkLinks: linkCheck });
-          kept.push(...extras.kept);
-        }
+        // One batch for all of them (at most 10), so the user waits at most one
+        // link-check budget.
+        const { kept } = await validateSources(sources, logger, { checkLinks: linkCheck });
         return kept.slice(0, cappedMaxSources);
       } catch (error) {
         logger?.warn?.(`[citations] link check failed, returning unfiltered search results: ${error.message}`);

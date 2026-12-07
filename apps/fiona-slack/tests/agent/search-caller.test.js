@@ -500,24 +500,25 @@ describe('searchForSources link checking (AI-227)', () => {
     expect(sources.map((s) => s.url)).toEqual([page(1).url, page(3).url, page(4).url]);
   });
 
-  it('checks only the requested count when nothing is removed', async () => {
+  it('checks every result, extras included, in one batch', async () => {
     mockSearchOk([page(1), page(2), page(3), page(4), page(5)]);
-    globalThis.fetch = jest.fn(async () => ({ status: 200 }));
+    // Every check waits until all five have started: two rounds would never finish.
+    let started = 0;
+    let releaseAll;
+    const allStarted = new Promise((resolve) => {
+      releaseAll = resolve;
+    });
+    globalThis.fetch = jest.fn(async () => {
+      started += 1;
+      if (started === 5) releaseAll();
+      await allStarted;
+      return { status: 200 };
+    });
 
     const sources = await searchForSources('q', { maxSources: 3 });
 
     expect(sources.map((s) => s.url)).toEqual([page(1).url, page(2).url, page(3).url]);
-    expect(globalThis.fetch.mock.calls.map(([url]) => url)).toEqual([page(1).url, page(2).url, page(3).url]);
-  });
-
-  it('checks the extras only after something was removed', async () => {
-    mockSearchOk([page(1), page(2), page(3), page(4), page(5)]);
-    globalThis.fetch = jest.fn(async (url) => ({ status: url.endsWith('/p1/') ? 404 : 200 }));
-
-    await searchForSources('q', { maxSources: 3 });
-
-    // 3 head results (p1 twice: HEAD, then the GET confirming its 404), then the 2 extras.
-    expect(globalThis.fetch).toHaveBeenCalledTimes(6);
+    expect(globalThis.fetch.mock.calls.map(([url]) => url)).toEqual([1, 2, 3, 4, 5].map((n) => page(n).url));
   });
 
   it('never asks for more than 10', async () => {

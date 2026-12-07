@@ -415,6 +415,8 @@ describe('link check: a cited source is dead', () => {
     expect(botText).toBe(NO_SOURCES_DECLINE_TEXT);
     expect(citations).toEqual([]);
     expect(streamer.__citation_metadata.grounding).toBe('declined_dead_sources');
+    // The rewrite was not sent, so telemetry must not report one.
+    expect(streamer.__citation_metadata.link_check.regenerated).toBe(false);
   });
 
   it.each([
@@ -600,7 +602,10 @@ describe('link check: the denylist with the kill switch off', () => {
     expect(globalThis.fetch).not.toHaveBeenCalled();
     expect(metadata.sources.map((s) => s.url)).toEqual([LIVE_A]);
     expect(Object.values(metadata.citation_index)).toEqual([LIVE_A]);
-    expect(metadata.link_check).toBeUndefined();
+    // The denylist acted, so it is recorded even with link checking off.
+    expect(metadata.link_check).toEqual(
+      expect.objectContaining({ checked: 0, dead: 0, unknown: 0, denylisted: 1, regenerated: false }),
+    );
   });
 });
 

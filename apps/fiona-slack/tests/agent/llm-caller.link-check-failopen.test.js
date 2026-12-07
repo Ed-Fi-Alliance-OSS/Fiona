@@ -12,17 +12,13 @@ jest.unstable_mockModule('../../src/agent/utils/citation-telemetry.js', () => ({
   incrementTotalResponseCount: jest.fn(),
 }));
 
-// Forces validateSources() to throw without a throwing fetch: checkUrls()
-// swallows every fetch error itself, so the throw has to come from downstream.
-jest.unstable_mockModule('../../src/agent/utils/source-filter.js', () => ({
-  filterSources: () => {
-    throw new Error('source-filter exploded');
+// Forces validateSources() to throw: the real checkUrls() swallows every fetch
+// error itself, so the checker as a whole is replaced by one that rejects.
+jest.unstable_mockModule('../../src/agent/utils/link-checker.js', () => ({
+  checkUrls: async () => {
+    throw new Error('link checker exploded');
   },
-  isDenylisted: (url) => url.includes('/what-is-ed-fi-old/'),
-  parseDenylist: () => [],
-  urlKey: (url) => url,
-  pageKey: (url) => url,
-  urlsInText: (text) => text.match(/https?:\/\/[^\s)]+/g) ?? [],
+  clearLinkCheckCache: () => {},
 }));
 
 const mockCreate = jest.fn();
