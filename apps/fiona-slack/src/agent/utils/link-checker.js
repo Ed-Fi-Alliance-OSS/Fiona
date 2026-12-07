@@ -32,10 +32,18 @@ const MAX_REDIRECTS = 5;
 
 /** url -> { verdict, expiresAt }. Map keeps insertion order, so the first key is the oldest. */
 const cache = new Map();
+/**
+ * url -> the verdict of a check still running. Overlapping batches (one
+ * prefetch per search_results event, concurrent answers) wait on it instead of
+ * fetching the URL again. The check runs under the budget of the batch that
+ * started it: if that budget ends first, a batch sharing it gets "unknown".
+ */
+const inflight = new Map();
 
 /** Empty the verdict cache. For tests. */
 export function clearLinkCheckCache() {
   cache.clear();
+  inflight.clear();
 }
 
 function remember(url, verdict, now) {
@@ -142,17 +150,24 @@ export async function checkUrls(urls, { timeoutMs, allowedHosts, fetchImpl = glo
       continue;
     }
     checking.push(url);
+    let probing = inflight.get(url);
+    if (!probing) {
+      probing = probe(url, controller.signal, fetchImpl, allowedBases).catch(() => 'unknown');
+      inflight.set(url, probing);
+      const settled = probing;
+      settled.then(() => {
+        if (inflight.get(url) === settled) inflight.delete(url);
+      });
+    }
     pending.push(
-      probe(url, controller.signal, fetchImpl, allowedBases)
-        .catch(() => 'unknown')
-        .then((verdict) => {
-          // A check that finishes after the budget ended is ignored: the caller
-          // already has "unknown" for it, and the cache must not hold a verdict
-          // reached outside the budget either, so a later answer retries it.
-          if (returned) return;
-          remember(url, verdict, now());
-          verdicts.set(url, verdict);
-        }),
+      probing.then((verdict) => {
+        // A check that finishes after the budget ended is ignored: the caller
+        // already has "unknown" for it, and the cache must not hold a verdict
+        // reached outside the budget either, so a later answer retries it.
+        if (returned) return;
+        remember(url, verdict, now());
+        verdicts.set(url, verdict);
+      }),
     );
   }
 

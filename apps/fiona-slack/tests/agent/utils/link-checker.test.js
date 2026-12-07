@@ -300,6 +300,31 @@ describe('checkUrls cache', () => {
     expect(fetchImpl).toHaveBeenCalledTimes(4);
   });
 
+  it('shares a check still running with an overlapping batch instead of fetching again', async () => {
+    let release;
+    const gate = new Promise((resolve) => {
+      release = resolve;
+    });
+    const fetchImpl = jest.fn(async () => {
+      await gate;
+      return { status: 404, headers: new Headers(), body: { cancel: jest.fn() } };
+    });
+    const first = check([`${DOCS}/gone`], fetchImpl);
+    const second = check([`${DOCS}/gone`, `${DOCS}/other`], fetchImpl);
+    release();
+    const [a, b] = await Promise.all([first, second]);
+
+    expect(a.get(`${DOCS}/gone`)).toBe('dead');
+    expect(b.get(`${DOCS}/gone`)).toBe('dead');
+    // /gone: one HEAD and one confirming GET, shared; /other: its own HEAD and GET.
+    expect(fetchImpl.mock.calls.map(([url, init]) => `${init.method} ${url}`).sort()).toEqual([
+      `GET ${DOCS}/gone`,
+      `GET ${DOCS}/other`,
+      `HEAD ${DOCS}/gone`,
+      `HEAD ${DOCS}/other`,
+    ]);
+  });
+
   it('never caches unknown', async () => {
     const fetchImpl = fakeFetch({ [`${DOCS}/flaky`]: 503 });
     await check([`${DOCS}/flaky`], fetchImpl);
