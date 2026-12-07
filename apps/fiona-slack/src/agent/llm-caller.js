@@ -839,8 +839,8 @@ export async function callPerplexityChat(streamer, prompts, logger) {
   const emptyAnswer = !noText && !resolved.text.trim();
   const declined = declinedDeadSources || emptyAnswer;
   if (metadata) {
-    metadata.citation_index = declined ? {} : Object.fromEntries(resolved.indexToUrl);
-    metadata.cited_markers = declined ? [] : resolved.citedMarkers;
+    metadata.citation_index = declined || sources.length === 0 ? {} : Object.fromEntries(resolved.indexToUrl);
+    metadata.cited_markers = declined || sources.length === 0 ? [] : resolved.citedMarkers;
   }
 
   let botText = '';
