@@ -83,7 +83,7 @@ stream ends (answer held back, as today)
 
 | Unit | Kind | Responsibility |
 |---|---|---|
-| `src/agent/utils/link-checker.js` | new | `checkUrls(urls, { timeoutMs, allowedHosts, logger })` returns `Map<url, 'live' \| 'dead' \| 'unknown'>`. Imports nothing from the agent layer. |
+| `src/agent/utils/link-checker.js` | new | `checkUrls(urls, { timeoutMs, allowedHosts, logger })` returns `Map<url, 'live' \| 'dead' \| 'retired' \| 'unknown'>`. Imports nothing from the agent layer. |
 | `src/agent/utils/source-filter.js` | new, pure | `filterSources(sources, verdicts, denylist)` returns `{ kept, removed: [{ url, id, reason: 'dead' \| 'denylisted' }] }`. Preserves original ids. |
 | `regenerateFromSources(prompts, liveSources, logger)` | new, in `llm-caller.js` | Non-streaming `responses.create` with no tools. Returns text, or `null` on failure. Sits beside `summarizeForEscalation`. |
 | `isCitationLinkCheckEnabled()` | new, in `deployment-flags.js` | Kill switch. |
