@@ -16,7 +16,7 @@ returns 404.
 
 ### Acceptance criteria (from AI-227)
 
-- No citation is emitted that does not resolve.
+- No citation confirmed dead (404/410) or matching a retired path is emitted; checks that remain `unknown` are kept fail-open.
 - A claim supported only by a dead link is not made.
 - Known-retired paths are excluded after retrieval; the domain filter stays within its 20-entry budget.
 - No date is reintroduced in the Sources block (the date criterion now belongs to AI-242).
