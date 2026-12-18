@@ -83,7 +83,7 @@ stream ends (answer held back, as today)
 
 | Unit | Kind | Responsibility |
 |---|---|---|
-| `src/agent/utils/link-checker.js` | new | `checkUrls(urls, { timeoutMs, allowedHosts, logger })` returns `Map<url, 'live' \| 'dead' \| 'retired' \| 'unknown'>`. Imports nothing from the agent layer. |
+| `src/agent/utils/link-checker.js` | new | `checkUrls(urls, { timeoutMs, allowedHosts, excludedHosts, logger })` returns `Map<url, 'live' \| 'dead' \| 'retired' \| 'unknown'>`. Imports nothing from the agent layer. |
 | `src/agent/utils/source-filter.js` | new, pure | `filterSources(sources, verdicts, denylist)` returns `{ kept, removed: [{ url, id, reason: 'dead' \| 'denylisted' }] }`. Preserves original ids. |
 | `regenerateFromSources(prompts, liveSources, logger)` | new, in `llm-caller.js` | Non-streaming `responses.create` with no tools. Returns text, or `null` on failure. Sits beside `summarizeForEscalation`. |
 | `isCitationLinkCheckEnabled()` | new, in `deployment-flags.js` | Kill switch. |
@@ -107,7 +107,10 @@ stream ends (answer held back, as today)
   with `.` + that base (a dot boundary, so `evil-ed-fi.org` and `ed-fi.org.evil.com` do not match `ed-fi.org`). Any
   other host is not fetched and counts as `unknown`. This guarantees Fiona can't be steered into fetching arbitrary
   hosts. Only the filter's included entries count, with any path removed (`docs.ed-fi.org/reference` allows
-  `docs.ed-fi.org`); an exclusion such as `-example.com` allows nothing.
+  `docs.ed-fi.org`); an exclusion such as `-example.com` allows nothing. Exclusions are also enforced: an excluded
+  host and its subdomains (or, for an entry with a path such as `-ed-fi.org/blog`, only URLs under that path) are
+  never fetched, even under an allowlisted parent (`ed-fi.org,-stage.ed-fi.org` never fetches `stage.ed-fi.org`),
+  redirect targets included, and count as `unknown`.
 - **Time limit:** the whole batch shares one budget (`CITATION_LINK_CHECK_TIMEOUT_MS`, default 2000), enforced as a
   hard deadline. When it runs out, every request still in flight is aborted and the batch returns at once, even if a
   request ignores the abort. Anything unfinished counts as `unknown`, and a result that arrives later is discarded,
@@ -232,7 +235,7 @@ The suite is Jest (`npm test`) with a mocked `fetch` and a mocked Perplexity cli
   - Every verdict mapping.
   - The HEAD-to-GET fallback.
   - Followed redirects.
-  - Off-allowlist hosts not fetched.
+  - Off-allowlist and excluded hosts not fetched.
   - The shared budget turning unfinished checks into `unknown`.
   - Cache: a hit, TTL expiry, `unknown` not cached, the 2,000-entry limit.
   - The `User-Agent` header.

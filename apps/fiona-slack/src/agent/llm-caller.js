@@ -35,6 +35,11 @@ const PERPLEXITY_DOMAIN_FILTER = (process.env.PERPLEXITY_DOMAIN_FILTER ?? 'www.e
 // made only of exclusions leaves this empty and every source "unknown" (kept,
 // never fetched). Entries with a scheme are refused at boot.
 const LINK_CHECK_HOSTS = PERPLEXITY_DOMAIN_FILTER.filter((d) => d && !d.startsWith('-')).map((d) => d.split('/')[0]);
+// The filter's exclusions, kept with any path: the link check never fetches
+// them, even under an allowlisted parent ("ed-fi.org,-stage.ed-fi.org").
+const LINK_CHECK_EXCLUDED_HOSTS = PERPLEXITY_DOMAIN_FILTER.filter((d) => d.startsWith('-') && d.length > 1).map((d) =>
+  d.slice(1),
+);
 // Time budget for checking one answer's sources; unfinished checks keep the source.
 const CITATION_LINK_CHECK_TIMEOUT_MS = parsePositiveIntEnv(process.env.CITATION_LINK_CHECK_TIMEOUT_MS, 2000);
 // Limit on the rewrite after a cited source proved dead (measured 1.4-3.6s live).
@@ -526,6 +531,7 @@ function checkSourceUrls(urls) {
   return checkUrls(urls, {
     timeoutMs: CITATION_LINK_CHECK_TIMEOUT_MS,
     allowedHosts: LINK_CHECK_HOSTS,
+    excludedHosts: LINK_CHECK_EXCLUDED_HOSTS,
     isRetired: (url) => isDenylisted(url, CITATION_PATH_DENYLIST),
   });
 }

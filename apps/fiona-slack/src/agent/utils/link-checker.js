@@ -59,13 +59,36 @@ function remember(url, verdict, now) {
 
 const bareHost = (host) => host.toLowerCase().replace(/^www\./, '');
 
-/** @param {string[]} allowedBases - Allowlisted hosts already passed through bareHost */
-function isAllowedHost(url, allowedBases) {
+const matchesBase = (host, base) => host === base || host.endsWith(`.${base}`);
+
+/**
+ * Split an excluded entry ("stage.ed-fi.org" or "ed-fi.org/blog") into a bare
+ * host and an optional path prefix.
+ *
+ * @param {string} entry
+ * @returns {{ base: string, path: string }}
+ */
+function parseExclusion(entry) {
+  const slash = entry.indexOf('/');
+  if (slash === -1) return { base: bareHost(entry), path: '' };
+  return { base: bareHost(entry.slice(0, slash)), path: entry.slice(slash) };
+}
+
+/**
+ * @param {string} url
+ * @param {{ allowed: string[], excluded: Array<{ base: string, path: string }> }} hosts - Allowlisted
+ *   hosts already passed through bareHost, and exclusions already passed through parseExclusion
+ */
+function isAllowedHost(url, hosts) {
   try {
     const parsed = new URL(url);
     if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
     const host = bareHost(parsed.hostname);
-    return allowedBases.some((base) => host === base || host.endsWith(`.${base}`));
+    if (!hosts.allowed.some((base) => matchesBase(host, base))) return false;
+    // An exclusion wins over the allowlist, for its subdomains too, as in the domain filter.
+    return !hosts.excluded.some(
+      ({ base, path }) => matchesBase(host, base) && (!path || parsed.pathname.startsWith(path)),
+    );
   } catch {
     return false;
   }
@@ -86,7 +109,7 @@ const RETIRED = 'retired';
  * (or looping) is never fetched, and returns null ("unknown"). A redirect into
  * a retired path is not fetched either, and returns RETIRED.
  */
-async function finalStatus(url, method, signal, fetchImpl, allowedBases, isRetired) {
+async function finalStatus(url, method, signal, fetchImpl, hosts, isRetired) {
   const init = { method, redirect: 'manual', signal, headers: { 'User-Agent': LINK_CHECK_USER_AGENT } };
   let current = url;
   for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
@@ -101,17 +124,17 @@ async function finalStatus(url, method, signal, fetchImpl, allowedBases, isRetir
     const location = REDIRECT_STATUSES.has(response.status) ? response.headers?.get?.('location') : null;
     if (!location) return response.status;
     current = new URL(location, current).href;
-    if (!isAllowedHost(current, allowedBases)) return null;
+    if (!isAllowedHost(current, hosts)) return null;
     if (isRetired(current)) return RETIRED;
   }
   return null;
 }
 
-async function probe(url, signal, fetchImpl, allowedBases, isRetired) {
-  let status = await finalStatus(url, 'HEAD', signal, fetchImpl, allowedBases, isRetired);
+async function probe(url, signal, fetchImpl, hosts, isRetired) {
+  let status = await finalStatus(url, 'HEAD', signal, fetchImpl, hosts, isRetired);
   // A refused HEAD gets the real status from GET; a dead one is confirmed by it.
   if (HEAD_REFUSED.has(status) || verdictFor(status) === 'dead') {
-    status = await finalStatus(url, 'GET', signal, fetchImpl, allowedBases, isRetired);
+    status = await finalStatus(url, 'GET', signal, fetchImpl, hosts, isRetired);
   }
   if (status === RETIRED) return 'retired';
   return status === null ? 'unknown' : verdictFor(status);
@@ -124,6 +147,8 @@ async function probe(url, signal, fetchImpl, allowedBases, isRetired) {
  * @param {Object} options
  * @param {number} options.timeoutMs - Budget for the whole batch, a hard deadline; checks still running when it ends are "unknown"
  * @param {string[]} options.allowedHosts - Only these hosts and their subdomains are fetched (a leading www. is ignored), redirect targets included; others are "unknown"
+ * @param {string[]} [options.excludedHosts] - Hosts (and their subdomains), optionally with a path prefix
+ *   ("ed-fi.org/blog"), never fetched even when allowlisted, redirect targets included; they are "unknown"
  * @param {(url: string) => boolean} [options.isRetired] - True for a retired page (the caller's denylist); a URL
  *   that redirects to one is "retired", and the redirect target is not fetched
  * @param {typeof fetch} [options.fetchImpl]
@@ -132,10 +157,17 @@ async function probe(url, signal, fetchImpl, allowedBases, isRetired) {
  */
 export async function checkUrls(
   urls,
-  { timeoutMs, allowedHosts, isRetired = () => false, fetchImpl = globalThis.fetch, now = Date.now },
+  {
+    timeoutMs,
+    allowedHosts,
+    excludedHosts = [],
+    isRetired = () => false,
+    fetchImpl = globalThis.fetch,
+    now = Date.now,
+  },
 ) {
   const verdicts = new Map();
-  const allowedBases = allowedHosts.map(bareHost);
+  const hosts = { allowed: allowedHosts.map(bareHost), excluded: excludedHosts.map(parseExclusion) };
   const controller = new AbortController();
   // The budget is a hard deadline: when it ends, requests are aborted and the
   // batch returns at once, even if a request ignores the abort.
@@ -153,7 +185,7 @@ export async function checkUrls(
   const checking = [];
   const pending = [];
   for (const url of new Set(urls)) {
-    if (!isAllowedHost(url, allowedBases)) {
+    if (!isAllowedHost(url, hosts)) {
       verdicts.set(url, 'unknown');
       continue;
     }
@@ -170,7 +202,7 @@ export async function checkUrls(
       // it never caches a verdict reached after the deadline, and a later
       // answer starts a fresh check instead of waiting on a stuck one.
       const shared = Promise.race([
-        probe(url, controller.signal, fetchImpl, allowedBases, isRetired).catch(() => 'unknown'),
+        probe(url, controller.signal, fetchImpl, hosts, isRetired).catch(() => 'unknown'),
         budgetEnded.then(() => 'unknown'),
       ]);
       inflight.set(url, shared);

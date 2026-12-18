@@ -163,6 +163,37 @@ describe('checkUrls host allowlist', () => {
     expect(verdicts.get('https://www.ed-fi.org/a')).toBe('unknown');
     expect(verdicts.get('https://notdocs.ed-fi.org/a')).toBe('unknown');
   });
+
+  it('does not fetch an excluded host or its subdomains, even under an allowlisted parent', async () => {
+    const fetchImpl = fakeFetch({});
+    const verdicts = await check(
+      ['https://stage.ed-fi.org/a', 'https://x.stage.ed-fi.org/a', 'https://backstage.ed-fi.org/a'],
+      fetchImpl,
+      { excludedHosts: ['stage.ed-fi.org'] },
+    );
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(fetchImpl).toHaveBeenCalledWith('https://backstage.ed-fi.org/a', expect.anything());
+    expect(verdicts.get('https://stage.ed-fi.org/a')).toBe('unknown');
+    expect(verdicts.get('https://x.stage.ed-fi.org/a')).toBe('unknown');
+  });
+
+  it('applies an excluded path only under that path', async () => {
+    const fetchImpl = fakeFetch({});
+    const verdicts = await check(['https://www.ed-fi.org/blog/post', 'https://www.ed-fi.org/about'], fetchImpl, {
+      excludedHosts: ['ed-fi.org/blog'],
+    });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(verdicts.get('https://www.ed-fi.org/blog/post')).toBe('unknown');
+    expect(verdicts.get('https://www.ed-fi.org/about')).toBe('live');
+  });
+
+  it('does not follow a redirect to an excluded host, and reports it unknown', async () => {
+    const location = 'https://stage.ed-fi.org/a/';
+    const fetchImpl = fakeFetch({ [`${DOCS}/a`]: { status: 301, location }, [location]: 404 });
+    const verdicts = await check([`${DOCS}/a`], fetchImpl, { excludedHosts: ['stage.ed-fi.org'] });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(verdicts.get(`${DOCS}/a`)).toBe('unknown');
+  });
 });
 
 describe('checkUrls redirects', () => {
