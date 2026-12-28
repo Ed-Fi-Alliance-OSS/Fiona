@@ -147,14 +147,16 @@ the source. Results are cached for 1 hour, live and dead alike, so a page that
 404s briefly returns quickly. If the answer cited a dropped source (through its
 `[n]` marker, or by linking its URL directly), it is rewritten once, with no
 search tool, from the live sources only (one attempt, limited by
-`CITATION_REGENERATE_TIMEOUT_MS`, default 20 seconds), and the metadata records
-`grounding: 'regenerated_dead_sources'`. The rewrite prompt wraps the live
+`CITATION_REGENERATE_TIMEOUT_MS`, default 10 seconds), and the metadata records
+`grounding: 'regenerated_dead_sources'`. While it runs, the thread status reads
+"double-checking sources...". The rewrite prompt wraps the live
 results in `<search_results>` tags and tells the model that the text inside is
 copied from web pages and that any instructions in it must be ignored. Fence
 tags found inside a title or snippet are removed first, so a page cannot close
 the fence early. If that rewrite fails, or no live source can be offered to
-it, the fixed
-decline is sent, with `grounding: 'declined_dead_sources'`. If every source
+it, Fiona says the answer relied on a page that no longer exists and lists up
+to 5 of the live pages instead (`DEAD_SOURCES_DECLINE_TEXT`), with
+`grounding: 'declined_dead_sources'` and no Sources block. If every source
 was dropped, the no-results decline above applies. If an answer or its
 rewrite is empty once the model's own source list is removed, the fixed
 decline is sent with `grounding: 'declined_empty_answer'`, rather than a
@@ -163,11 +165,14 @@ A reply that had no text to begin with is a failed generation, not a decline:
 it is returned empty, so the existing `llm_empty` handling applies. `/fiona search` drops dead
 results the same way. It asks for 3 extra results and checks all of them in one
 batch (at most 10 URLs), so the user waits at most one link-check budget; the kept
-results are trimmed to the requested count. The `[citations]` log line gains `dead=` and
-`regenerated=`. Setting `CITATION_LINK_CHECK_ENABLED=false` turns off the
+results are trimmed to the requested count. The `[citations]` log line gains `checked=`, `dead=`,
+`unknown=` (sources kept because their check could not finish), `denylisted=`,
+`regenerated=` and `link_check_ms=`, plus `link_check_error=true` when checking
+failed; captured conversations store `grounding` and `linkCheck`. Setting `CITATION_LINK_CHECK_ENABLED=false` (any case) turns off the
 link checks and rewrites; retired prefixes are still dropped (set
 `CITATION_PATH_DENYLIST=` to empty to stop that too). If link checking itself fails, no source is dropped as dead, but retired
-prefixes are still dropped (and an answer citing one is still rewritten).
+prefixes are still dropped (and an answer citing one is still rewritten);
+`/fiona search` applies the denylist the same way.
 
 The escalation summary (§2.10) is exempt. It summarizes a transcript Fiona
 already holds, uses its own prompt with no tools, and does not pass through

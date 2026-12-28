@@ -74,7 +74,7 @@ stream ends (answer held back, as today)
   │      yes → rewrite: one call, no search tool, same system prompt + thread history,
   │            plus a "Search results" block of live sources (original ids, title, URL, snippet)
   │            → the rewritten text replaces textBuffer, then carries on as today
-  │            → if the rewrite fails: decline (NO_SOURCES_DECLINE_TEXT)
+  │            → if the rewrite fails: decline (DEAD_SOURCES_DECLINE_TEXT + up to 5 live pages)
   │
   └─ 5. #118's no-sources guard still runs last: if nothing survived, decline
 ```
@@ -163,7 +163,7 @@ stream ends (answer held back, as today)
   - Then each live source as `[id] title`, `URL: …` and its snippet, under its **original result id**, so there are
     gaps (for example `[1] [2] [4]`).
   - The same thread history (`prompts`) as the first call, so multi-turn context is kept.
-- **No tools, not streamed.** One bounded attempt: `CITATION_REGENERATE_TIMEOUT_MS` (default 20000) and no SDK
+- **No tools, not streamed.** One bounded attempt: `CITATION_REGENERATE_TIMEOUT_MS` (default 10000) and no SDK
   retries. The SDK default is a 15-minute timeout with 2 retries.
 - **Nothing to offer:** if no live source has a result id, the rewrite is skipped and returns `null`, since the model
   would otherwise answer from background knowledge.
@@ -189,8 +189,11 @@ stream ends (answer held back, as today)
   for still linking a removed source reports false.
 - `metadata.grounding` gains `regenerated_dead_sources` and `declined_dead_sources`. `declined_no_results` is
   unchanged.
-- The `[citations]` log line in `message.js` and `app_mention.js` gains `dead=N regenerated=true|false`, following
-  the `grounding=` precedent from #118.
+- The `[citations]` log line (`logCitationTelemetry`) gains `checked= dead= unknown= denylisted= regenerated=
+  link_check_ms=`, plus `link_check_error=true` when checking threw, following the `grounding=` precedent from #118.
+  `unknown` is the fail-open count. Captured conversations also store `grounding` and `linkCheck`.
+- `regenerated` is false whenever the answer ends in a decline, including a rewrite that is empty once its source list
+  is stripped.
 
 ### 3.8 Outcomes
 
@@ -198,7 +201,7 @@ stream ends (answer held back, as today)
 |---|---|---|
 | Nothing cited was removed | Today's path; removed uncited sources are dropped from the Sources block | unchanged |
 | A cited source was removed; the rewrite succeeds | Rewritten answer, live sources only | `regenerated_dead_sources` |
-| The rewrite fails | `NO_SOURCES_DECLINE_TEXT` | `declined_dead_sources` |
+| The rewrite fails | `DEAD_SOURCES_DECLINE_TEXT`, then up to 5 live pages as unnumbered links; no Sources block | `declined_dead_sources` |
 | Every source was removed | #118's guard declines | `declined_no_results` (the `dead` count shows why) |
 | No citations at all (chit-chat) | No rewrite; removed sources are only dropped from the list | unchanged |
 | Incomplete run (`max_output_tokens`) | Same rules as a complete run | as above |
@@ -212,10 +215,10 @@ to sentence removal (rejected in spike 1) or sending the original answer (which 
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `CITATION_LINK_CHECK_ENABLED` | on | Kill switch. Off **only** when set to exactly `'false'`. AI-217's flags are the reverse (off unless exactly `'true'`) because for them off is safe; here, off brings dead links back. A comment in `deployment-flags.js` explains the difference. |
+| `CITATION_LINK_CHECK_ENABLED` | on | Kill switch. Off **only** when set to `'false'`, ignoring case and surrounding whitespace. AI-217's flags are the reverse (off unless exactly `'true'`) because for them off is safe; here, off brings dead links back. A comment in `deployment-flags.js` explains the difference. |
 | `CITATION_LINK_CHECK_TIMEOUT_MS` | `2000` | The shared time budget for one batch of checks. |
 | `CITATION_PATH_DENYLIST` | `www.ed-fi.org/what-is-ed-fi-old/` | Retired-path prefixes. Applies even with the kill switch off. |
-| `CITATION_REGENERATE_TIMEOUT_MS` | `20000` | Limit on the one rewrite attempt. |
+| `CITATION_REGENERATE_TIMEOUT_MS` | `10000` | Limit on the one rewrite attempt (measured 1.4–3.6s). The thread status shows "double-checking sources..." meanwhile. |
 
 All three go in `.env.sample`. Changing any of them requires a restart.
 
@@ -226,6 +229,18 @@ All three go in `.env.sample`. Changing any of them requires a restart.
 | Typical answer | ~0.2–2s (link check; near zero when cached) |
 | An answer that cited a dead page | Plus ~1.5–3.5s for the rewrite |
 | Cold cache | At most the 2s budget for the checks |
+
+**Measured 2026-12-28** (in reply to a review question about 5–11s answers):
+- A live A/B on 18 prompts (15 sampled from logged production questions, plus Q-001, Q-011 and Colorado), with link
+  checking on vs off: median 3.6s vs 2.8s per answer. The paired median difference was +0.24s. The post-stream
+  `link_check.ms` was 0 on every run because the early checks finish while the answer is written, and no answer was
+  rewritten. The 5–11s is Perplexity's own search and generation.
+- Logged production answers, Aug–Dec 2026: 0–5% a month linked a page that is dead now (0–1% since October), so
+  the rewrite, the one real cost, is rare.
+- A static list of known-dead URLs was considered in place of live checks, and rejected. Re-running 859 logged
+  questions through search found 184 dead ed-fi.org URLs, 112 of them still in Perplexity's index, and 13–19 new dead
+  URLs show up each month (docs restructures), so a list would go stale, while checking adds about 0.25s. Redirects for those URLs
+  (AI-237, DOC-315) would remove the rewrite at its source.
 
 ## 4. Testing
 
@@ -258,13 +273,16 @@ The suite is Jest (`npm test`) with a mocked `fetch` and a mocked Perplexity cli
   - An incomplete run follows the same rules.
   - Kill switch off → nothing fetched; retired pages are still dropped.
   - `metadata.link_check` is filled in.
-- **Listeners:** `dead=` and `regenerated=` appear on the `[citations]` line on both answer paths.
+- **Listeners:** the full link-check summary appears on the `[citations]` line, and `grounding`/`linkCheck` reach the
+  capture record, on both answer paths; the rewrite status is set through `onRewrite`.
+- **`llm-caller.link-check-exclusions.test.js`:** domain-filter exclusions reach the live check (an excluded host, or a
+  redirect into one, is never fetched and stays `unknown`).
 - **`search-caller.test.js`:**
   - Dead results removed.
   - The extra results trimmed to the requested count.
   - All results dead → empty.
   - Kill switch off.
-- **`deployment-flags.test.js`:** on by default, off only for exactly `'false'`.
+- **`deployment-flags.test.js`:** on by default, off only for `'false'` (any case, surrounding whitespace ignored).
 
 ### 4.1 Live evaluation (results go in the PR)
 
