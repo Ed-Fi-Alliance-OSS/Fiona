@@ -47,7 +47,7 @@ domain-level and holds at most 20 entries, so it cannot exclude individual URLs.
 > [!NOTE]
 > These were measured for this decision with throwaway scripts against live Perplexity, the live ed-fi.org sites and a
 > read-only query of the conversation capture store. The scripts are not in the repository. The results are summarized
-> on PR #120 (issue comment 8165769376) and in the spec's latency section.
+> on PR #120 (issue comment 8165769376).
 
 - **Latency A/B.** 18 prompts: 15 sampled from logged production questions, plus Q-001, Q-011 and Colorado. Each ran
   once with `CITATION_LINK_CHECK_ENABLED` on and once off, in alternating order.
@@ -182,8 +182,6 @@ The 2026-12-28 dead-URL lists went to [AI-237](https://edfi.atlassian.net/browse
 - [AI-227](https://edfi.atlassian.net/browse/AI-227): dead/outdated citations (this decision's ticket).
 - [PR #120](https://github.com/Ed-Fi-Alliance-OSS/Fiona/pull/120): the implementation. The review (issue comment
   8162435206) raised the latency concern, and the response (issue comment 8165769376) holds the measurements.
-- [Design spec](../docs/superpowers/specs/2026-09-24-ai227-dead-link-validation-design.md): §3.10 Latency records the
-  same measurements.
 - [PRD §2.2.2](../docs/fiona-slack-prd.md): dead-link behavior as users see it.
 - [AI-237](https://edfi.atlassian.net/browse/AI-237) and [DOC-315](https://edfi.atlassian.net/browse/DOC-315):
   redirects at the source.
