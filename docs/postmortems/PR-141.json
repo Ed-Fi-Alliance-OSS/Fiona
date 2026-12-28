@@ -1,0 +1,73 @@
+{
+  "schemaVersion": 2,
+  "prNumber": 141,
+  "title": "[AI-233] Answer the literal question, ask for missing input, and name both readings",
+  "state": "merged",
+  "jiraKey": "AI-233",
+  "authorKind": "human",
+  "stats": {
+    "additions": 76,
+    "deletions": 9,
+    "changedFiles": 3,
+    "commits": 12,
+    "reviewCycles": 1,
+    "reviewComments": 4,
+    "timeToFirstGreenCiMinutes": 1,
+    "timeToMergeMinutes": 87917,
+    "ciRuns": {
+      "total": 13,
+      "failed": 0,
+      "cancelled": 0
+    },
+    "ciFailures": {
+      "lint": 0,
+      "test": 0,
+      "build": 0,
+      "other": 0
+    },
+    "ciSkipped": {
+      "lint": 0,
+      "test": 0,
+      "build": 0
+    }
+  },
+  "changeShape": {
+    "languages": {
+      "js": 2,
+      "md": 1
+    },
+    "testToSourceRatio": 1,
+    "docsTouched": true,
+    "depsManifestTouched": false
+  },
+  "signal": {
+    "commentClasses": {
+      "nit": 2,
+      "correctness": 2,
+      "rework": 0
+    },
+    "followupCommits": {
+      "fix": 1,
+      "feature": 0
+    },
+    "reworkAfterReview": false
+  },
+  "participants": [
+    {
+      "role": "author",
+      "kind": "human",
+      "association": "AUTHOR"
+    },
+    {
+      "role": "bot-reviewer",
+      "kind": "other-bot",
+      "association": "CONTRIBUTOR"
+    },
+    {
+      "role": "human-reviewer",
+      "kind": "human",
+      "association": "CONTRIBUTOR"
+    }
+  ],
+  "capturedAt": "2026-12-28T20:11:50.251Z"
+}
