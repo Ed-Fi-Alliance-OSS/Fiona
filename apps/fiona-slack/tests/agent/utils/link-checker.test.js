@@ -187,6 +187,19 @@ describe('checkUrls host allowlist', () => {
     expect(verdicts.get('https://www.ed-fi.org/about')).toBe('live');
   });
 
+  it('keeps the www. of an excluded host, so sibling subdomains are still checked', async () => {
+    const fetchImpl = fakeFetch({});
+    const verdicts = await check(['https://www.ed-fi.org/a', 'https://x.www.ed-fi.org/a', `${DOCS}/a`], fetchImpl, {
+      allowedHosts: ['ed-fi.org'],
+      excludedHosts: ['WWW.ed-fi.org'],
+    });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(fetchImpl).toHaveBeenCalledWith(`${DOCS}/a`, expect.anything());
+    expect(verdicts.get('https://www.ed-fi.org/a')).toBe('unknown');
+    expect(verdicts.get('https://x.www.ed-fi.org/a')).toBe('unknown');
+    expect(verdicts.get(`${DOCS}/a`)).toBe('live');
+  });
+
   it('does not follow a redirect to an excluded host, and reports it unknown', async () => {
     const location = 'https://stage.ed-fi.org/a/';
     const fetchImpl = fakeFetch({ [`${DOCS}/a`]: { status: 301, location }, [location]: 404 });

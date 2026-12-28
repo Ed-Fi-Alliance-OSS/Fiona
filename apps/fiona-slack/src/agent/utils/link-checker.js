@@ -62,22 +62,24 @@ const bareHost = (host) => host.toLowerCase().replace(/^www\./, '');
 const matchesBase = (host, base) => host === base || host.endsWith(`.${base}`);
 
 /**
- * Split an excluded entry ("stage.ed-fi.org" or "ed-fi.org/blog") into a bare
- * host and an optional path prefix.
+ * Split an excluded entry ("stage.ed-fi.org" or "ed-fi.org/blog") into a
+ * lowercased host and an optional path prefix. Unlike the allowlist, the host
+ * keeps a leading www.: stripping it would widen "-www.ed-fi.org" to every
+ * ed-fi.org subdomain, docs included.
  *
  * @param {string} entry
  * @returns {{ base: string, path: string }}
  */
 function parseExclusion(entry) {
   const slash = entry.indexOf('/');
-  if (slash === -1) return { base: bareHost(entry), path: '' };
-  return { base: bareHost(entry.slice(0, slash)), path: entry.slice(slash) };
+  if (slash === -1) return { base: entry.toLowerCase(), path: '' };
+  return { base: entry.slice(0, slash).toLowerCase(), path: entry.slice(slash) };
 }
 
 /**
  * @param {string} url
  * @param {{ allowed: string[], excluded: Array<{ base: string, path: string }> }} hosts - Allowlisted
- *   hosts already passed through bareHost, and exclusions already passed through parseExclusion
+ *   hosts already passed through bareHost, and exclusions already passed through parseExclusion (www. kept)
  */
 function isAllowedHost(url, hosts) {
   try {
@@ -85,9 +87,11 @@ function isAllowedHost(url, hosts) {
     if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
     const host = bareHost(parsed.hostname);
     if (!hosts.allowed.some((base) => matchesBase(host, base))) return false;
-    // An exclusion wins over the allowlist, for its subdomains too, as in the domain filter.
+    // An exclusion wins over the allowlist, for its subdomains too, as in the
+    // domain filter. It is matched against the full host, www. included.
+    const fullHost = parsed.hostname.toLowerCase();
     return !hosts.excluded.some(
-      ({ base, path }) => matchesBase(host, base) && (!path || parsed.pathname.startsWith(path)),
+      ({ base, path }) => matchesBase(fullHost, base) && (!path || parsed.pathname.startsWith(path)),
     );
   } catch {
     return false;
