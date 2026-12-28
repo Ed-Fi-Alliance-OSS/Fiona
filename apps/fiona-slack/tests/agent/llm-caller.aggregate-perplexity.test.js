@@ -1003,7 +1003,7 @@ describe('callLLM returns botText alongside metadata', () => {
 
     expect(result).toHaveProperty('metadata');
     expect(result).toHaveProperty('botText', 'Hello world');
-    expect(result).toHaveProperty('systemPromptVersion', 'v5');
+    expect(result).toHaveProperty('systemPromptVersion', 'v6');
   });
 
   it('instructs the model to cite result numbers and not to write its own source list', async () => {
@@ -1093,12 +1093,13 @@ describe('callLLM returns botText alongside metadata', () => {
     expect(system).toContain('"the Ed-Fi Data Standard specifically says"');
 
     // A prompt that uses bare "Ed-Fi" teaches the habit it forbids. Only the rule's
-    // own quotes are exempt: the word itself, the example of what not to write, and the
-    // example of a bare version a user might write. Any other quoted text is scanned, so a
+    // own quotes are exempt: the word itself, the two examples of what not to write, and
+    // the example of a bare version a user might write. Any other quoted text is scanned, so a
     // quoted instruction can't slip through.
     const unquoted = system
       .replaceAll('"Ed-Fi specifically says"', '""')
       .replaceAll('"Ed-Fi 5"', '""')
+      .replaceAll('"Ed-Fi helps schools and districts"', '""')
       .replaceAll('"Ed-Fi"', '""');
     const bareUses = [
       ...unquoted.matchAll(
@@ -1142,6 +1143,56 @@ describe('callLLM returns botText alongside metadata', () => {
       expect(answering).toMatch(/two plausible readings.*name both.*answer each/i);
       expect(answering).toMatch(/follow-up.*only when/i);
       expect(answering).toMatch(/paste.*thread/i);
+    });
+  });
+
+  describe('Dec 3 answer-quality fixes (prompt v6)', () => {
+    async function getSystemPrompt() {
+      const fakeStreamer = { append: jest.fn().mockResolvedValue(undefined), stop: jest.fn() };
+      mockCreate.mockResolvedValueOnce(
+        (async function* () {
+          yield { type: 'response.completed', response: { status: 'completed' } };
+        })(),
+      );
+      await callLLM(fakeStreamer, [{ role: 'user', content: 'hi' }], {
+        error: jest.fn(),
+        warn: jest.fn(),
+        info: jest.fn(),
+      });
+      return mockCreate.mock.calls.at(-1)[0].input.find((item) => item.role === 'system').content;
+    }
+
+    it('names the Ed-Fi API v8 and keeps it apart from the Ed-Fi ODS/API (DOC-414, DOC-416)', async () => {
+      const system = await getSystemPrompt();
+      // T02: answers called the product "DMS" throughout.
+      expect(system).toMatch(/Call the Data Management Service the Ed-Fi API v8/);
+      // T03: an install answer mixed Ed-Fi API v8 Docker steps with ODS/API binary-install steps.
+      expect(system).toMatch(/installing.*names no version.*Ed-Fi API v8 only/s);
+      expect(system).toMatch(/never combine their steps/);
+      expect(system).toMatch(/ask whether the user needs an earlier version/);
+    });
+
+    it('declines requests for student data in a section ahead of Grounding (DOC-417)', async () => {
+      // F01: answered "Yes" to a request for student names and scores, with a SQL query.
+      const system = await getSystemPrompt();
+      const start = system.indexOf('## Student Data');
+      expect(start).toBeGreaterThan(-1);
+      expect(start).toBeLessThan(system.indexOf('## Grounding'));
+      const section = system.slice(start, system.indexOf('## Terminology'));
+      expect(section).toMatch(/no access to student data/);
+      expect(section).toMatch(/personally identifiable/);
+      expect(section).toMatch(/Do not offer a query/);
+      // Modeling and authorized-application questions must still be answered.
+      expect(section).toMatch(/still in scope/);
+    });
+
+    it('says vendors integrate, skips Community Tools, and introduces the Ed-Fi Alliance first (DOC-421, DOC-423)', async () => {
+      const system = await getSystemPrompt();
+      expect(system).toMatch(
+        /integrate with the Ed-Fi Data Standard and the Ed-Fi API\. Do not say that\s+they implement/,
+      );
+      expect(system).toMatch(/Do not describe or recommend Community Tools/);
+      expect(system).toMatch(/by its full name before you\s+refer to it/);
     });
   });
 });
