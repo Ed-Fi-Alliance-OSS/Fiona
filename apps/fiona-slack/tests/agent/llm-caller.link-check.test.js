@@ -22,9 +22,14 @@ jest.unstable_mockModule('@perplexity-ai/perplexity_ai', () => ({
 
 process.env.PERPLEXITY_API_KEY = 'test-key';
 
-const { callPerplexityChat, NO_SOURCES_DECLINE_TEXT, buildRegenerateInput, regenerateFromSources } = await import(
-  '../../src/agent/llm-caller.js'
-);
+const {
+  callPerplexityChat,
+  NO_SOURCES_DECLINE_TEXT,
+  DEAD_SOURCES_DECLINE_TEXT,
+  buildRegenerateInput,
+  regenerateFromSources,
+  buildDeadSourcesDeclineText,
+} = await import('../../src/agent/llm-caller.js');
 const { clearLinkCheckCache } = await import('../../src/agent/utils/link-checker.js');
 
 const LIVE_A = 'https://docs.ed-fi.org/live-a/';
@@ -71,6 +76,8 @@ function makeStreamer(metadata) {
 
 /** Results with Agent API ids 1..n, in the order given. */
 const results = (urls) => urls.map((url, i) => ({ id: i + 1, url, title: `T${i + 1}`, snippet: `S${i + 1}` }));
+// The dead-source decline for results([LIVE_A, DEAD]): the one live page, listed.
+const DEAD_DECLINE = `${DEAD_SOURCES_DECLINE_TEXT}\n\n• [T1](${LIVE_A})`;
 
 /** fetch mock: 404 for the given URLs, 200 for everything else. */
 function mockFetchDead(...deadUrls) {
@@ -447,7 +454,7 @@ describe('link check: a cited source is dead', () => {
       .mockResolvedValueOnce(completed(`See [the old page](${DEAD}); current [1].`));
     const streamer = makeStreamer(makeMetadata());
     const { botText, citations } = await callPerplexityChat(streamer, USER);
-    expect(botText).toBe(NO_SOURCES_DECLINE_TEXT);
+    expect(botText).toBe(DEAD_DECLINE);
     expect(citations).toEqual([]);
     expect(streamer.__citation_metadata.grounding).toBe('declined_dead_sources');
     // The rewrite was not sent, so telemetry must not report one.
@@ -464,7 +471,7 @@ describe('link check: a cited source is dead', () => {
       .mockResolvedValueOnce(completed(rewrite(DEAD)));
     const streamer = makeStreamer(makeMetadata());
     const { botText } = await callPerplexityChat(streamer, USER);
-    expect(botText).toBe(NO_SOURCES_DECLINE_TEXT);
+    expect(botText).toBe(DEAD_DECLINE);
     expect(streamer.__citation_metadata.grounding).toBe('declined_dead_sources');
   });
 
@@ -492,8 +499,9 @@ describe('link check: a cited source is dead', () => {
     const { botText, citations } = await callPerplexityChat(streamer, USER);
 
     const metadata = streamer.__citation_metadata;
-    expect(botText).toBe(NO_SOURCES_DECLINE_TEXT);
-    expect(streamer._appended).toEqual([NO_SOURCES_DECLINE_TEXT]);
+    // Live pages remain, so the decline lists them instead of claiming nothing was found.
+    expect(botText).toBe(DEAD_DECLINE);
+    expect(streamer._appended).toEqual([DEAD_DECLINE]);
     expect(metadata.grounding).toBe('declined_dead_sources');
     expect(citations).toEqual([]);
     // No Sources block under a decline: createSourcesBlocks renders from citation_index.
@@ -549,7 +557,8 @@ describe('an answer that is empty once its source list is stripped', () => {
     expect(streamer._appended).toEqual([NO_SOURCES_DECLINE_TEXT]);
     expect(metadata.grounding).toBe('declined_empty_answer');
     expect(metadata.citation_index).toEqual({});
-    expect(metadata.link_check.regenerated).toBe(true);
+    // The rewrite was not sent, so it is not reported as one.
+    expect(metadata.link_check.regenerated).toBe(false);
   });
 });
 
@@ -615,7 +624,7 @@ describe('regenerateFromSources', () => {
   it('makes one bounded attempt: its own timeout and no SDK retries', async () => {
     mockCreate.mockResolvedValueOnce(completed('ok'));
     await regenerateFromSources(USER, [{ url: LIVE_A, title: 'A' }], { [LIVE_A]: 1 });
-    expect(mockCreate.mock.calls[0][1]).toEqual({ timeout: 20000, maxRetries: 0 });
+    expect(mockCreate.mock.calls[0][1]).toEqual({ timeout: 10000, maxRetries: 0 });
   });
 
   it('returns null without calling the model when no live source has a result id', async () => {
@@ -675,5 +684,81 @@ describe('link check: timing', () => {
     const { botText } = await callPerplexityChat(streamer, USER);
     expect(botText).toBe('');
     expect(streamer.__citation_metadata.link_check).toBeUndefined();
+    // Nothing was checked, so nothing is linked: no Sources block can list a dead page.
+    expect(streamer.__citation_metadata.citation_index).toEqual({});
+    expect(streamer.__citation_metadata.cited_markers).toEqual([]);
+  });
+});
+
+describe('link check: reporting', () => {
+  it('warns with each removed source and why it was removed', async () => {
+    mockFetchDead(DEAD);
+    mockCreate.mockResolvedValueOnce(
+      makeStream([{ text: 'Answer [1].', searchResults: results([LIVE_A, DEAD, RETIRED]) }]),
+    );
+    const warn = jest.fn();
+    await callPerplexityChat(makeStreamer(makeMetadata()), USER, { warn });
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/^\[citations\] removed 2 source\(s\): /));
+    const message = warn.mock.calls.find(([m]) => m.includes('removed 2'))[0];
+    expect(message).toContain(DEAD);
+    expect(message).toContain(RETIRED);
+  });
+
+  it('returns no dead URL in citations', async () => {
+    mockFetchDead(DEAD);
+    mockCreate.mockResolvedValueOnce(makeStream([{ text: 'Answer [1].', searchResults: results([LIVE_A, DEAD]) }]));
+    const { citations } = await callPerplexityChat(makeStreamer(makeMetadata()), USER);
+    expect(citations).toEqual([LIVE_A]);
+  });
+});
+
+describe('link check: the rewrite status hook', () => {
+  it('calls onRewrite before the rewrite starts, and not when nothing cited was removed', async () => {
+    mockFetchDead(DEAD);
+    const order = [];
+    mockCreate
+      .mockResolvedValueOnce(makeStream([{ text: 'Yes [2].', searchResults: results([LIVE_A, DEAD]) }]))
+      .mockImplementationOnce(async () => {
+        order.push('rewrite');
+        return completed('Current [1].');
+      });
+    await callPerplexityChat(makeStreamer(makeMetadata()), USER, undefined, { onRewrite: () => order.push('status') });
+    expect(order).toEqual(['status', 'rewrite']);
+
+    const onRewrite = jest.fn();
+    mockCreate.mockResolvedValueOnce(makeStream([{ text: 'Fine [1].', searchResults: results([LIVE_A, DEAD]) }]));
+    await callPerplexityChat(makeStreamer(makeMetadata()), USER, undefined, { onRewrite });
+    expect(onRewrite).not.toHaveBeenCalled();
+  });
+
+  it('still rewrites when the status update fails', async () => {
+    mockFetchDead(DEAD);
+    mockCreate
+      .mockResolvedValueOnce(makeStream([{ text: 'Yes [2].', searchResults: results([LIVE_A, DEAD]) }]))
+      .mockResolvedValueOnce(completed('Current [1].'));
+    const streamer = makeStreamer(makeMetadata());
+    await callPerplexityChat(streamer, USER, undefined, {
+      onRewrite: () => Promise.reject(new Error('slack down')),
+    });
+    expect(streamer.__citation_metadata.grounding).toBe('regenerated_dead_sources');
+  });
+});
+
+describe('buildDeadSourcesDeclineText', () => {
+  it('lists at most five live pages, with titles that cannot break the markdown link', () => {
+    const sources = [
+      { url: LIVE_A, title: 'A [draft] (v2) <b>' },
+      { url: LIVE_B, title: '' },
+      ...[3, 4, 5, 6].map((n) => ({ url: `https://docs.ed-fi.org/p${n}/`, title: `P${n}` })),
+    ];
+    const lines = buildDeadSourcesDeclineText(sources).split('\n');
+    expect(lines[0]).toBe(DEAD_SOURCES_DECLINE_TEXT);
+    expect(lines.slice(2)).toEqual([
+      `• [A draft v2 b](${LIVE_A})`,
+      `• [${LIVE_B}](${LIVE_B})`,
+      '• [P3](https://docs.ed-fi.org/p3/)',
+      '• [P4](https://docs.ed-fi.org/p4/)',
+      '• [P5](https://docs.ed-fi.org/p5/)',
+    ]);
   });
 });

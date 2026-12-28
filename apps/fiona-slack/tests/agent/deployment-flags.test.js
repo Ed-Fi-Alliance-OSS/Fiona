@@ -87,7 +87,12 @@ describe('isCitationLinkCheckEnabled', () => {
     expect(isCitationLinkCheckEnabled()).toBe(false);
   });
 
-  it.each(['', 'FALSE', '0', 'no', 'true'])('stays on for %p', (value) => {
+  it.each(['FALSE', 'False', ' false', 'false '])('turns off for %p, ignoring case and surrounding whitespace', (value) => {
+    process.env.CITATION_LINK_CHECK_ENABLED = value;
+    expect(isCitationLinkCheckEnabled()).toBe(false);
+  });
+
+  it.each(['', '0', 'no', 'true', 'falsey'])('stays on for %p', (value) => {
     process.env.CITATION_LINK_CHECK_ENABLED = value;
     expect(isCitationLinkCheckEnabled()).toBe(true);
   });

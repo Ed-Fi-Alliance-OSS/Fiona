@@ -43,7 +43,8 @@ const LINK_CHECK_EXCLUDED_HOSTS = PERPLEXITY_DOMAIN_FILTER.filter((d) => d.start
 // Time budget for checking one answer's sources; unfinished checks keep the source.
 const CITATION_LINK_CHECK_TIMEOUT_MS = parsePositiveIntEnv(process.env.CITATION_LINK_CHECK_TIMEOUT_MS, 2000);
 // Limit on the rewrite after a cited source proved dead (measured 1.4-3.6s live).
-const CITATION_REGENERATE_TIMEOUT_MS = parsePositiveIntEnv(process.env.CITATION_REGENERATE_TIMEOUT_MS, 20000);
+// The user waits through it, so it is kept well under the 5-11s a whole answer takes.
+const CITATION_REGENERATE_TIMEOUT_MS = parsePositiveIntEnv(process.env.CITATION_REGENERATE_TIMEOUT_MS, 10000);
 // Retired-path prefixes the domain-level search filter cannot express.
 const CITATION_PATH_DENYLIST = parseDenylist(process.env.CITATION_PATH_DENYLIST ?? 'www.ed-fi.org/what-is-ed-fi-old/');
 
@@ -68,13 +69,25 @@ function parsePositiveIntEnv(rawValue, defaultValue) {
 }
 
 /**
- * Sent in place of the model's answer when search returns no results. Search
- * is forced, so no results means retrieval failed and any answer the model
- * wrote came from background knowledge, not Ed-Fi sources (AI-231).
+ * Sent in place of the model's answer when nothing usable backs it: search
+ * returned no results, or none survived the link check (`declined_no_results`,
+ * AI-231), and also when the answer was only a source list and is empty once
+ * the list is stripped (`declined_empty_answer`). Search is forced, so no
+ * results means retrieval failed and any answer the model wrote came from
+ * background knowledge, not Ed-Fi sources.
  */
 export const NO_SOURCES_DECLINE_TEXT =
   "I couldn't find this in the Ed-Fi Alliance's documentation, so I'd rather not guess. " +
   'Try rephrasing your question, or browse https://docs.ed-fi.org directly.';
+
+/**
+ * Opening of the `declined_dead_sources` reply (AI-227): the answer relied on
+ * a page that no longer exists and could not be rewritten without it. Live
+ * pages were found, so buildDeadSourcesDeclineText() lists them after this.
+ */
+export const DEAD_SOURCES_DECLINE_TEXT =
+  "I found an answer, but it relied on a page that no longer exists, so I'd rather not repeat it. " +
+  'These related pages are still available:';
 
 export const CITATION_POLICY = {
   METADATA_WAIT_TIMEOUT_MS: parsePositiveIntEnv(process.env.CITATION_METADATA_TIMEOUT_MS, 2000),
@@ -618,6 +631,141 @@ async function validateSources(sources, logger, { checkLinks = true, known = new
   return { kept, removed, stats };
 }
 
+/**
+ * Check an answer's sources after the stream ends, and rewrite the answer when
+ * it cited one that is gone. Pure with respect to metadata: the caller applies
+ * the returned values in one place.
+ *
+ * Outcomes: 'unchanged' (nothing cited was removed), 'regenerated' (the answer
+ * was rewritten from live sources) or 'declined' (a cited source was removed
+ * and the rewrite failed, was skipped, or still linked a removed page).
+ *
+ * @param {Object} params
+ * @param {Array} params.prompts - The prompts the answer was generated from, reused by the rewrite
+ * @param {string} params.answerText - The model's answer
+ * @param {Array<import('./utils/source-normalizer.js').NormalizedSource>} params.sources
+ * @param {Object<string, number>} params.sourceIndexMap - URL -> result id
+ * @param {Array} params.searchResults - Raw search results
+ * @param {boolean} params.linkCheck - Whether link checking is on (the denylist applies either way)
+ * @param {Array<Promise<void>>} params.prefetches - Mid-stream checks still running
+ * @param {Map<string, string>} params.prefetched - Verdicts the mid-stream checks produced
+ * @param {boolean} params.noText - The reply has no text, so there is nothing to validate
+ * @param {{ warn?: (msg: string) => void }} [params.logger]
+ * @param {() => (void | Promise<void>)} [params.onRewrite] - Called before the rewrite starts
+ * @returns {Promise<{ sources: Array, sourceIndexMap: Object, searchResults: Array, resolved: Object,
+ *   outcome: 'unchanged' | 'regenerated' | 'declined', linkCheckSummary: Object | null }>}
+ */
+async function applyLinkCheck({
+  prompts,
+  answerText,
+  sources,
+  sourceIndexMap,
+  searchResults,
+  linkCheck,
+  prefetches,
+  prefetched,
+  noText,
+  logger,
+  onRewrite,
+}) {
+  let resolved = resolveCitations(answerText, sources, sourceIndexMap, searchResults);
+  const unchanged = { sources, sourceIndexMap, searchResults, resolved, outcome: 'unchanged', linkCheckSummary: null };
+  // The denylist applies even with link checking off, so the kill switch does
+  // not bring retired pages back.
+  if (sources.length === 0 || noText || !(linkCheck || CITATION_PATH_DENYLIST.length > 0)) return unchanged;
+
+  const started = Date.now();
+  let validation;
+  let checkFailed = false;
+  try {
+    // Mid-stream checks have usually finished by now; validateSources()
+    // reuses their verdicts and checks only what they did not cover.
+    await Promise.all(prefetches);
+    validation = await validateSources(sources, logger, { checkLinks: linkCheck, known: prefetched });
+  } catch (error) {
+    logger?.warn?.(
+      `[citations] link check failed, sending the answer with only the denylist applied: ${error.message}`,
+    );
+    checkFailed = true;
+    validation = denylistOnly(sources);
+  }
+  const { kept, removed, stats } = validation;
+
+  let outcome = 'unchanged';
+  if (removed.length > 0) {
+    const removedUrls = new Set(removed.map((entry) => entry.url));
+    sources = kept;
+    sourceIndexMap = Object.fromEntries(Object.entries(sourceIndexMap).filter(([url]) => !removedUrls.has(url)));
+    // Compare normalized URLs: the normalizer re-encodes some characters, so a
+    // raw result URL can differ from its source URL.
+    searchResults = searchResults.filter((result) => !removedUrls.has(normalizeSource(result)?.url));
+    // A removed page counts as cited through its [n] marker, or when the
+    // answer links it directly. An entry in a model-written source list
+    // counts only when the answer cites its marker.
+    const citedRemoved =
+      resolved.citedMarkers.some((marker) => removedUrls.has(resolved.indexToUrl.get(marker))) ||
+      linksAny(resolved, [...removedUrls]);
+    let text = answerText;
+    if (citedRemoved && sources.length > 0) {
+      try {
+        await onRewrite?.();
+      } catch {
+        // A status update is a courtesy; it must not stop the rewrite.
+      }
+      const rewritten = await regenerateFromSources(prompts, sources, sourceIndexMap, logger);
+      if (rewritten) {
+        text = rewritten;
+        outcome = 'regenerated';
+      } else {
+        outcome = 'declined';
+      }
+    }
+    resolved = resolveCitations(text, sources, sourceIndexMap, searchResults);
+    // The rewrite sees only live sources but can still recall a removed URL.
+    if (outcome === 'regenerated' && linksAny(resolved, [...removedUrls])) {
+      logger?.warn?.('[citations] rewrite still links a removed source; declining');
+      outcome = 'declined';
+    }
+  }
+
+  // Recorded whenever link checking ran, and also when only the denylist ran
+  // (kill switch off) but removed something.
+  const linkCheckSummary =
+    linkCheck || stats.denylisted > 0
+      ? {
+          ...stats,
+          // Only a rewrite that is sent counts as one.
+          regenerated: outcome === 'regenerated',
+          ms: Date.now() - started,
+          ...(checkFailed ? { error: true } : {}),
+        }
+      : null;
+  return { sources, sourceIndexMap, searchResults, resolved, outcome, linkCheckSummary };
+}
+
+/** Thread status shown while an answer is rewritten without a dead source. */
+export const REWRITE_STATUS = 'double-checking sources...';
+
+/** Most live pages listed in a dead-sources decline. */
+const DEAD_SOURCES_DECLINE_MAX_PAGES = 5;
+
+/**
+ * Sent when the answer relied on a page that no longer exists and could not be
+ * rewritten without it. Unlike NO_SOURCES_DECLINE_TEXT, live pages were found,
+ * so they are listed (unnumbered) for the user to read.
+ *
+ * @param {Array<import('./utils/source-normalizer.js').NormalizedSource>} liveSources
+ * @returns {string}
+ */
+export function buildDeadSourcesDeclineText(liveSources) {
+  const lines = liveSources.slice(0, DEAD_SOURCES_DECLINE_MAX_PAGES).map((source) => {
+    // Titles come from web pages: keep them from breaking the markdown link.
+    const title = (source.title || source.url).replace(/[[\]()<>]/g, '').trim() || source.url;
+    return `• [${title}](${source.url})`;
+  });
+  return `${DEAD_SOURCES_DECLINE_TEXT}\n\n${lines.join('\n')}`;
+}
+
 // Web search is not automatic on the Agent API, and merely offering the tool
 // does not guarantee the model calls it. Fiona's answers must be grounded in
 // Ed-Fi sources, so the tool is forced via `tool_choice` and carries the
@@ -653,9 +801,11 @@ function buildWebSearchTool() {
  * @param {import("@slack/web-api").ChatStreamer} streamer
  * @param {Array} prompts
  * @param {{ warn?: (msg: string) => void }} [logger]
+ * @param {{ onRewrite?: () => (void | Promise<void>) }} [options] - onRewrite runs before a dead-source
+ *   rewrite starts, so the caller can show a status while the user waits
  * @returns {Promise<{ botText: string, citations: string[] }>} Full response text and source URL strings
  */
-export async function callPerplexityChat(streamer, prompts, logger) {
+export async function callPerplexityChat(streamer, prompts, logger, { onRewrite } = {}) {
   if (!perplexityClient) {
     throw new Error('Perplexity client is not configured. Set PERPLEXITY_API_KEY.');
   }
@@ -763,93 +913,54 @@ export async function callPerplexityChat(streamer, prompts, logger) {
   // Resolve marker number -> URL once, so the inline links and the Sources
   // block are built from the same map and cannot disagree.
   const metadata = streamer?.__citation_metadata;
-  let sources = metadata?.sources ?? normalizeSources(searchResults).sources;
-  let sourceIndexMap = metadata?.source_index_map || {};
-  let resolved = resolveCitations(textBuffer, sources, sourceIndexMap, searchResults);
-  // The text `resolved` was built from: the model's answer, or its rewrite.
-  let answerText = textBuffer;
+  const initialSources = metadata?.sources ?? normalizeSources(searchResults).sources;
   // A reply with no text is a failed generation; there is nothing to validate.
   const noText = !textBuffer.trim();
 
-  let declinedDeadSources = false;
-  // The denylist applies even with link checking off, so the kill switch does
-  // not bring retired pages back.
-  if (sources.length > 0 && !noText && (linkCheck || CITATION_PATH_DENYLIST.length > 0)) {
-    const started = Date.now();
-    let regenerated = false;
-    let validation;
-    let checkFailed = false;
-    try {
-      // Mid-stream checks have usually finished by now; validateSources()
-      // reuses their verdicts and checks only what they did not cover.
-      await Promise.all(prefetches);
-      validation = await validateSources(sources, logger, { checkLinks: linkCheck, known: prefetched });
-    } catch (error) {
-      logger?.warn?.(
-        `[citations] link check failed, sending the answer with only the denylist applied: ${error.message}`,
-      );
-      checkFailed = true;
-      validation = denylistOnly(sources);
-    }
-    const { kept, removed, stats } = validation;
-    if (removed.length > 0) {
-      const removedUrls = new Set(removed.map((entry) => entry.url));
-      sources = kept;
-      sourceIndexMap = Object.fromEntries(Object.entries(sourceIndexMap).filter(([url]) => !removedUrls.has(url)));
-      // Compare normalized URLs: the normalizer re-encodes some characters, so a
-      // raw result URL can differ from its source URL.
-      searchResults = searchResults.filter((result) => !removedUrls.has(normalizeSource(result)?.url));
-      if (metadata) {
-        metadata.sources = sources;
-        metadata.source_index_map = sourceIndexMap;
-      }
-      // A removed page counts as cited through its [n] marker, or when the
-      // answer links it directly. An entry in a model-written source list
-      // counts only when the answer cites its marker.
-      const citedRemoved =
-        resolved.citedMarkers.some((marker) => removedUrls.has(resolved.indexToUrl.get(marker))) ||
-        linksAny(resolved, [...removedUrls]);
-      if (citedRemoved && sources.length > 0) {
-        const rewritten = await regenerateFromSources(prompts, sources, sourceIndexMap, logger);
-        if (rewritten) {
-          answerText = rewritten;
-          regenerated = true;
-          if (metadata) metadata.grounding = 'regenerated_dead_sources';
-        } else {
-          declinedDeadSources = true;
-        }
-      }
-      resolved = resolveCitations(answerText, sources, sourceIndexMap, searchResults);
-      // The rewrite sees only live sources but can still recall a removed URL.
-      if (regenerated && linksAny(resolved, [...removedUrls])) {
-        logger?.warn?.('[citations] rewrite still links a removed source; declining');
-        declinedDeadSources = true;
-        // The rewrite is not sent, so it is not reported as one.
-        regenerated = false;
-      }
-    }
-    // Recorded whenever link checking ran, and also when only the denylist ran
-    // (kill switch off) but removed something.
-    if (metadata && (linkCheck || stats.denylisted > 0)) {
-      metadata.link_check = {
-        ...stats,
-        regenerated,
-        ms: Date.now() - started,
-        ...(checkFailed ? { error: true } : {}),
-      };
-    }
-  }
+  const checked = await applyLinkCheck({
+    prompts,
+    answerText: textBuffer,
+    sources: initialSources,
+    sourceIndexMap: metadata?.source_index_map || {},
+    searchResults,
+    linkCheck,
+    prefetches,
+    prefetched,
+    noText,
+    logger,
+    onRewrite,
+  });
+  const { sources, sourceIndexMap, resolved } = checked;
+  searchResults = checked.searchResults;
+
   // An answer that was only a source list is empty once the list is stripped.
   // A reply that was empty to begin with is a failed generation, not this: it
   // goes out as '' so callers' empty-answer handling (llm_empty) still applies.
   const emptyAnswer = !noText && !resolved.text.trim();
-  const declined = declinedDeadSources || emptyAnswer;
+  const declined = checked.outcome === 'declined' || emptyAnswer;
+  // A decline that is not sent as a rewrite does not count as one.
+  if (checked.linkCheckSummary && declined) checked.linkCheckSummary.regenerated = false;
+
+  // Every metadata change from the link check is applied here, in one place.
   if (metadata) {
-    metadata.citation_index = declined || sources.length === 0 ? {} : Object.fromEntries(resolved.indexToUrl);
-    metadata.cited_markers = declined || sources.length === 0 ? [] : resolved.citedMarkers;
+    metadata.sources = sources;
+    metadata.source_index_map = sourceIndexMap;
+    if (checked.linkCheckSummary) metadata.link_check = checked.linkCheckSummary;
+    if (checked.outcome === 'regenerated' && !declined) metadata.grounding = 'regenerated_dead_sources';
+    // A reply with no text links nothing, so it gets no Sources block either:
+    // its sources were never checked.
+    const linkable = !declined && !noText && sources.length > 0;
+    metadata.citation_index = linkable ? Object.fromEntries(resolved.indexToUrl) : {};
+    metadata.cited_markers = linkable ? resolved.citedMarkers : [];
   }
 
-  let botText = '';
+  // Each decline draws on nothing, so it reports no citations.
+  const decline = async (grounding, text) => {
+    if (metadata) metadata.grounding = grounding;
+    await streamer.append({ markdown_text: text });
+    return { botText: text, citations: [] };
+  };
+
   if (sources.length === 0) {
     // Never show an answer with nothing behind it. Counting normalized
     // sources, not raw results, also catches results whose URLs were all
@@ -860,29 +971,20 @@ export async function callPerplexityChat(streamer, prompts, logger) {
     // replies that need no sources: an out-of-scope decline ("outside what I
     // can help with") or chit-chat. Search is forced and normally returns
     // results, so that only happens when retrieval fails; it is intended.
-    if (metadata) metadata.grounding = 'declined_no_results';
-    botText = NO_SOURCES_DECLINE_TEXT;
-    await streamer.append({ markdown_text: botText });
-    return { botText, citations: [] };
+    return decline('declined_no_results', NO_SOURCES_DECLINE_TEXT);
   }
-
-  // Every decline below draws on nothing, so it reports no citations either.
-  if (declinedDeadSources) {
+  if (checked.outcome === 'declined') {
     // The answer relied on a dead page and could not be rewritten without it.
-    if (metadata) metadata.grounding = 'declined_dead_sources';
-    botText = NO_SOURCES_DECLINE_TEXT;
-    await streamer.append({ markdown_text: botText });
-    return { botText, citations: [] };
+    // Live sources remain, so point the user at them rather than claim nothing
+    // was found.
+    return decline('declined_dead_sources', buildDeadSourcesDeclineText(sources));
   }
-
   if (emptyAnswer) {
     // Without this, Slack would show a Sources block under no answer.
-    if (metadata) metadata.grounding = 'declined_empty_answer';
-    botText = NO_SOURCES_DECLINE_TEXT;
-    await streamer.append({ markdown_text: botText });
-    return { botText, citations: [] };
+    return decline('declined_empty_answer', NO_SOURCES_DECLINE_TEXT);
   }
 
+  let botText = '';
   if (!noText) {
     botText = linkifyCitationMarkers(resolved.text, resolved.indexToUrl);
     await streamer.append({ markdown_text: botText });
@@ -899,12 +1001,14 @@ export async function callPerplexityChat(streamer, prompts, logger) {
  * @param {import("@slack/web-api").ChatStreamer} streamer - Slack chat stream
  * @param {Array} prompts - OpenAI-style message array
  * @param {import("@slack/logger").Logger} logger - Logger instance
+ * @param {{ onRewrite?: () => (void | Promise<void>) }} [options] - onRewrite runs before a dead-source
+ *   rewrite, so the handler can update the thread status while the user waits
  *
  * @returns {Promise<{ metadata: MetadataEnvelope, botText: string, systemPromptVersion: string }>} Metadata envelope and full bot response text
  *
  * @see {@link https://docs.slack.dev/tools/bolt-js/web#sending-streaming-messages}
  */
-export async function callLLM(streamer, prompts, logger) {
+export async function callLLM(streamer, prompts, logger, { onRewrite } = {}) {
   const metadata = initializeMetadataEnvelope();
 
   incrementTotalResponseCount();
@@ -922,6 +1026,7 @@ export async function callLLM(streamer, prompts, logger) {
       streamer,
       [{ role: 'system', content: SYSTEM_PROMPT }, ...prompts],
       logger,
+      { onRewrite },
     ));
 
     // Gate finalization: transition to READY_TO_FINALIZE from any pre-finalize state once
@@ -1007,8 +1112,11 @@ export async function searchForSources(query, { maxSources = SEARCH_MAX_SOURCES,
         const { kept } = await validateSources(sources, logger, { checkLinks: linkCheck });
         return kept.slice(0, cappedMaxSources);
       } catch (error) {
-        logger?.warn?.(`[citations] link check failed, returning unfiltered search results: ${error.message}`);
-        return sources.slice(0, cappedMaxSources);
+        // As in chat answers, the denylist still applies when checking throws.
+        logger?.warn?.(
+          `[citations] link check failed, returning search results with only the denylist applied: ${error.message}`,
+        );
+        return denylistOnly(sources).kept.slice(0, cappedMaxSources);
       }
     }
 

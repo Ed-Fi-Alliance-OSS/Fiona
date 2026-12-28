@@ -15,6 +15,7 @@ import {
   callLLM,
   finalizeMetadataEnvelope,
   LLM_MODEL,
+  REWRITE_STATUS,
   SYSTEM_PROMPT_VERSION,
 } from '../../agent/llm-caller.js';
 import { handleRateLimitedInteraction } from '../../agent/rate-limited-handler.js';
@@ -266,7 +267,9 @@ export const message = async ({ client, context, logger, message, say, setStatus
 
         const prompts = await buildThreadHistory(client, channel, thread_ts, { currentText: text, logger });
 
-        const { metadata, botText, systemPromptVersion } = await callLLM(streamer, prompts, logger);
+        const { metadata, botText, systemPromptVersion } = await callLLM(streamer, prompts, logger, {
+          onRewrite: () => setStatus({ status: REWRITE_STATUS }),
+        });
 
         // Guard against duplicate finalization
         const responseId = generateResponseId(channel, thread_ts, message.ts);
@@ -307,6 +310,8 @@ export const message = async ({ client, context, logger, message, say, setStatus
             llmModel: LLM_MODEL,
             systemPromptVersion: systemPromptVersion ?? SYSTEM_PROMPT_VERSION,
             sources: metadata?.sources,
+            grounding: metadata?.grounding,
+            linkCheck: metadata?.link_check,
             logger,
           });
         } catch (err) {

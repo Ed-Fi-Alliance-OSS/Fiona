@@ -238,6 +238,8 @@ async function captureAsk({
       llmModel: LLM_MODEL,
       systemPromptVersion: systemPromptVersion ?? SYSTEM_PROMPT_VERSION,
       sources: metadata?.sources,
+      grounding: metadata?.grounding,
+      linkCheck: metadata?.link_check,
       logger,
     });
   } catch (err) {

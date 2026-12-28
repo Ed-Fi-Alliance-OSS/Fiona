@@ -35,7 +35,9 @@ describe('checkUrls verdicts', () => {
   it.each([
     [200, 'live'],
     [204, 'live'],
-    [301, 'live'],
+    // A redirect with no Location header says nothing about the page.
+    [301, 'unknown'],
+    [304, 'live'],
     [404, 'dead'],
     [410, 'dead'],
     [500, 'unknown'],

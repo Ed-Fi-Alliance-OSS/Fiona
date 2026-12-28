@@ -547,25 +547,23 @@ describe('searchForSources link checking (AI-227)', () => {
   // A fresh module registry (jest.resetModules) picks up the throwing mock for
   // this one import only; the outer `searchForSources` used by every other test
   // in this file was already bound to the real, non-throwing source-filter.js.
-  it('returns the unfiltered results, trimmed to the requested count, when link checking throws', async () => {
+  it('applies only the denylist, trimmed to the requested count, when link checking throws', async () => {
     jest.resetModules();
-    jest.unstable_mockModule('../../src/agent/utils/source-filter.js', () => ({
-      filterSources: () => {
-        throw new Error('source-filter exploded');
-      },
-      isDenylisted: () => false,
-      parseDenylist: () => [],
-      urlKey: (url) => url,
-      pageKey: (url) => url,
-      urlsInText: (text) => text.match(/https?:\/\/[^\s)]+/g) ?? [],
+    // Spread the real module and fail only checkUrls, so the real denylist runs.
+    const realLinkChecker = await import('../../src/agent/utils/link-checker.js');
+    jest.unstable_mockModule('../../src/agent/utils/link-checker.js', () => ({
+      ...realLinkChecker,
+      checkUrls: () => Promise.reject(new Error('link checker exploded')),
     }));
     const { searchForSources: searchForSourcesFailOpen } = await import('../../src/agent/search-caller.js');
+    const retired = { url: 'https://www.ed-fi.org/what-is-ed-fi-old/x/', title: 'Old' };
+    mockSearchOk([page(1), retired, page(2), page(3), page(4)]);
+    const warn = jest.fn();
 
-    mockSearchOk([page(1), page(2), page(3), page(4), page(5)]);
-    globalThis.fetch = jest.fn(async () => ({ status: 200 }));
-
-    const sources = await searchForSourcesFailOpen('q', { maxSources: 3 });
+    const sources = await searchForSourcesFailOpen('q', { maxSources: 3, logger: { warn } });
 
     expect(sources.map((s) => s.url)).toEqual([page(1).url, page(2).url, page(3).url]);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('only the denylist applied'));
+    jest.resetModules();
   });
 });

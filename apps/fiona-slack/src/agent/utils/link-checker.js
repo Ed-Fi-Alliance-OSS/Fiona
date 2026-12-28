@@ -110,7 +110,8 @@ const RETIRED = 'retired';
 /**
  * Fetch `url` and return the final status, following redirects by hand so
  * every hop is held to the allowlist: a page redirecting off the allowed hosts
- * (or looping) is never fetched, and returns null ("unknown"). A redirect into
+ * (or looping) is never fetched, and returns null ("unknown"), as does a redirect
+ * without a Location header. A redirect into
  * a retired path is not fetched either, and returns RETIRED.
  */
 async function finalStatus(url, method, signal, fetchImpl, hosts, isRetired) {
@@ -125,8 +126,10 @@ async function finalStatus(url, method, signal, fetchImpl, hosts, isRetired) {
     } catch {
       // Ignored: the status is already known.
     }
-    const location = REDIRECT_STATUSES.has(response.status) ? response.headers?.get?.('location') : null;
-    if (!location) return response.status;
+    if (!REDIRECT_STATUSES.has(response.status)) return response.status;
+    // A redirect with nowhere to go says nothing about the page: unknown, not live.
+    const location = response.headers?.get?.('location');
+    if (!location) return null;
     current = new URL(location, current).href;
     if (!isAllowedHost(current, hosts)) return null;
     if (isRetired(current)) return RETIRED;

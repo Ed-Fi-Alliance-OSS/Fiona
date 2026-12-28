@@ -44,6 +44,7 @@ jest.unstable_mockModule('../../../src/agent/llm-caller.js', () => ({
   handleMetadataTimeout: mockHandleMetadataTimeout,
   searchForSources: mockSearchForSources,
   LLM_MODEL: 'sonar-pro',
+  REWRITE_STATUS: 'double-checking sources...',
   SYSTEM_PROMPT_VERSION: 'v1',
   CITATION_POLICY: {
     METADATA_WAIT_TIMEOUT_MS: 2000,
@@ -410,22 +411,28 @@ describe('appMentionCallback', () => {
     expect(mockLogger.info).toHaveBeenCalledWith(expect.stringContaining('grounding=declined_no_results'));
   });
 
-  it('logs the dead-source count and whether the answer was rewritten', async () => {
-    callLLM.mockResolvedValueOnce({
-      metadata: {
-        finalize_state: 'ready_to_finalize',
-        sources: [{ url: 'https://a.com' }],
-        source_index_map: { 'https://a.com': 1 },
-        grounding: 'regenerated_dead_sources',
-        link_check: { checked: 3, dead: 2, unknown: 0, denylisted: 0, regenerated: true, ms: 40 },
-      },
-      botText: 'rewritten',
-      systemPromptVersion: 'v3',
+  it('shows a status during a rewrite, and logs and captures the link-check outcome', async () => {
+    // The handler shows a status while the rewrite runs.
+    callLLM.mockImplementationOnce(async (_streamer, _prompts, _logger, options) => {
+      await options.onRewrite();
+      return {
+        metadata: {
+          finalize_state: 'ready_to_finalize',
+          sources: [{ url: 'https://a.com' }],
+          source_index_map: { 'https://a.com': 1 },
+          grounding: 'regenerated_dead_sources',
+          link_check: { checked: 3, dead: 2, unknown: 0, denylisted: 0, regenerated: true, ms: 40 },
+        },
+        botText: 'rewritten',
+        systemPromptVersion: 'v3',
+      };
     });
 
     await appMentionCallback({ event: mockEvent, client: mockClient, logger: mockLogger, say: mockSay });
 
-    expect(mockLogger.info).toHaveBeenCalledWith(expect.stringContaining('dead=2 regenerated=true'));
+    expect(mockLogger.info).toHaveBeenCalledWith(
+      expect.stringContaining('checked=3 dead=2 unknown=0 denylisted=0 regenerated=true link_check_ms=40'),
+    );
     expect(mockLogger.info).toHaveBeenCalledWith(expect.stringContaining('grounding=regenerated_dead_sources'));
   });
 

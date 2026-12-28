@@ -143,6 +143,8 @@ async function getContainer(logger) {
  * @param {string} capture.llmModel - LLM model slug (e.g. 'perplexity/sonar')
  * @param {string} [capture.systemPromptVersion] - System prompt version identifier
  * @param {Array} [capture.sources] - Citation sources from metadata
+ * @param {string} [capture.grounding] - How the answer was grounded (e.g. regenerated_dead_sources), when not a plain answer
+ * @param {Object} [capture.linkCheck] - The citation link check summary (AI-227): { checked, dead, unknown, denylisted, regenerated, ms, error? }
  * @param {{ warn?: (msg: string) => void }} [capture.logger] - Optional logger
  */
 export async function captureConversation({
@@ -159,6 +161,8 @@ export async function captureConversation({
   llmModel,
   systemPromptVersion,
   sources,
+  grounding,
+  linkCheck,
   logger,
 }) {
   if (!CAPTURE_ALL_CONVERSATIONS) return;
@@ -196,6 +200,8 @@ export async function captureConversation({
       llmModel,
       systemPromptVersion: systemPromptVersion ?? 'unknown',
       sources: sources ?? [],
+      ...(grounding ? { grounding } : {}),
+      ...(linkCheck ? { linkCheck } : {}),
       deploymentType: DEPLOYMENT_TYPE,
       timestamp: new Date().toISOString(),
       ttl: CONVERSATION_TTL_SECONDS,
