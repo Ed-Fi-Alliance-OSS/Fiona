@@ -1128,9 +1128,16 @@ describe('callLLM returns botText alongside metadata', () => {
       return mockCreate.mock.calls.at(-1)[0].input.find((item) => item.role === 'system').content;
     }
 
-it('includes the core answering rules in its section ahead of Grounding', async () => {
+    it('includes the core answering rules in its section ahead of Grounding', async () => {
+      // Learned in AI-231: a rule held reliably only in its own section near the top,
+      // so assert the order explicitly before checking the rules inside the section.
       const system = await getSystemPrompt();
-      const answering = system.slice(system.indexOf('## Answering'), system.indexOf('## Grounding'));
+      const answeringStart = system.indexOf('## Answering');
+      const groundingStart = system.indexOf('## Grounding');
+      expect(answeringStart).toBeGreaterThan(-1);
+      expect(answeringStart).toBeLessThan(groundingStart);
+
+      const answering = system.slice(answeringStart, groundingStart);
       expect(answering).toMatch(/literal.*first sentence/i);
       expect(answering).toMatch(/two plausible readings.*name both.*answer each/i);
       expect(answering).toMatch(/follow-up.*only when/i);
