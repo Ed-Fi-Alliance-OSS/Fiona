@@ -868,7 +868,9 @@ describe('callLLM returns botText alongside metadata', () => {
     expect(system).toMatch(/general programming/i);
     expect(system).toMatch(/outside what you can help with/i);
     // Measured: a generic SQL question was answered by recasting it onto Ed-Fi's Admin database.
-    expect(system).toMatch(/do not recast it as a question about the Ed-Fi\s+Data Standard or the Ed-Fi Technology Suite/i);
+    expect(system).toMatch(
+      /do not recast it as a question about the Ed-Fi\s+Data Standard or the Ed-Fi Technology Suite/i,
+    );
     // Search is forced now, and "general productivity" invited ungrounded answers.
     expect(system).not.toMatch(/offer to search/i);
     expect(system).not.toMatch(/general productivity/i);
@@ -908,9 +910,7 @@ describe('callLLM returns botText alongside metadata', () => {
       .replaceAll('"Ed-Fi 5"', '""')
       .replaceAll('"Ed-Fi"', '""');
     const bareUses = [
-      ...unquoted.matchAll(
-        /Ed-Fi(?! (?:Data Standard|Alliance|ODS\/API|API|Technology Suite|specifications|AI)\b)/g,
-      ),
+      ...unquoted.matchAll(/Ed-Fi(?! (?:Data Standard|Alliance|ODS\/API|API|Technology Suite|specifications|AI)\b)/g),
     ].map((match) => unquoted.slice(Math.max(0, match.index - 30), match.index + 30));
     expect(bareUses).toEqual([]);
     // Not approved terms (PR #135 review): "Ed-Fi Technology Suite" is the correct name.

@@ -84,7 +84,10 @@ function mockFetchDead(...deadUrls) {
   globalThis.fetch = jest.fn(async (url) => ({ status: deadUrls.includes(url) ? 404 : 200 }));
 }
 
-const USER = [{ role: 'system', content: 'SYS' }, { role: 'user', content: 'question' }];
+const USER = [
+  { role: 'system', content: 'SYS' },
+  { role: 'user', content: 'question' },
+];
 
 beforeEach(() => {
   clearLinkCheckCache();
@@ -133,9 +136,7 @@ describe('link check: no dead sources', () => {
 describe('link check: dead or retired sources the answer does not cite', () => {
   it('drops them from sources and citation_index without rewriting', async () => {
     mockFetchDead(DEAD);
-    mockCreate.mockResolvedValueOnce(
-      makeStream([{ text: 'A [1].', searchResults: results([LIVE_A, DEAD, RETIRED]) }]),
-    );
+    mockCreate.mockResolvedValueOnce(makeStream([{ text: 'A [1].', searchResults: results([LIVE_A, DEAD, RETIRED]) }]));
     const streamer = makeStreamer(makeMetadata());
     await callPerplexityChat(streamer, USER);
 
@@ -428,7 +429,9 @@ describe('link check: a cited source is dead', () => {
   it('rewrites when the answer names a dead URL in backticks', async () => {
     mockFetchDead(DEAD);
     mockCreate
-      .mockResolvedValueOnce(makeStream([{ text: `See \`${DEAD}\`. Also [1].`, searchResults: results([LIVE_A, DEAD]) }]))
+      .mockResolvedValueOnce(
+        makeStream([{ text: `See \`${DEAD}\`. Also [1].`, searchResults: results([LIVE_A, DEAD]) }]),
+      )
       .mockResolvedValueOnce(completed('Live [1].'));
     const streamer = makeStreamer(makeMetadata());
     await callPerplexityChat(streamer, USER);
@@ -439,7 +442,9 @@ describe('link check: a cited source is dead', () => {
     mockFetchDead(DEAD);
     mockCreate
       .mockResolvedValueOnce(
-        makeStream([{ text: 'Partial [2]', searchResults: results([LIVE_A, DEAD]) }], { terminal: 'response.incomplete' }),
+        makeStream([{ text: 'Partial [2]', searchResults: results([LIVE_A, DEAD]) }], {
+          terminal: 'response.incomplete',
+        }),
       )
       .mockResolvedValueOnce(completed('Live [1].'));
     const streamer = makeStreamer(makeMetadata());
@@ -607,9 +612,16 @@ describe('buildRegenerateInput', () => {
   });
 
   it('leaves out a source with no result id, since nothing could link to it', () => {
-    const input = buildRegenerateInput(USER, [{ url: LIVE_A, title: 'A' }, { url: LIVE_B, title: 'B' }], {
-      [LIVE_A]: 1,
-    });
+    const input = buildRegenerateInput(
+      USER,
+      [
+        { url: LIVE_A, title: 'A' },
+        { url: LIVE_B, title: 'B' },
+      ],
+      {
+        [LIVE_A]: 1,
+      },
+    );
     expect(input[0].content).not.toContain(LIVE_B);
   });
 });

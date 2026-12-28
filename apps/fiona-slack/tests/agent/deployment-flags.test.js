@@ -87,7 +87,12 @@ describe('isCitationLinkCheckEnabled', () => {
     expect(isCitationLinkCheckEnabled()).toBe(false);
   });
 
-  it.each(['FALSE', 'False', ' false', 'false '])('turns off for %p, ignoring case and surrounding whitespace', (value) => {
+  it.each([
+    'FALSE',
+    'False',
+    ' false',
+    'false ',
+  ])('turns off for %p, ignoring case and surrounding whitespace', (value) => {
     process.env.CITATION_LINK_CHECK_ENABLED = value;
     expect(isCitationLinkCheckEnabled()).toBe(false);
   });

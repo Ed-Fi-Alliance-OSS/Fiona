@@ -29,7 +29,12 @@ afterEach(() => {
 
 describe('link check hosts from PERPLEXITY_DOMAIN_FILTER', () => {
   it('checks hosts named with a path, and never fetches the excluded or unnamed ones', async () => {
-    mockSearchCreate.mockResolvedValueOnce({ results: [{ url: DOCS, title: 'Gone' }, { url: OTHER, title: 'Other' }] });
+    mockSearchCreate.mockResolvedValueOnce({
+      results: [
+        { url: DOCS, title: 'Gone' },
+        { url: OTHER, title: 'Other' },
+      ],
+    });
     globalThis.fetch = jest.fn(async () => ({ status: 404 }));
 
     const sources = await searchForSources('q', { maxSources: 5 });

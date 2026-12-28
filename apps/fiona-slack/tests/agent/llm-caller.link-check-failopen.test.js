@@ -70,7 +70,10 @@ function makeStreamer(metadata) {
 
 const results = (urls) => urls.map((url, i) => ({ id: i + 1, url, title: `T${i + 1}`, snippet: `S${i + 1}` }));
 
-const USER = [{ role: 'system', content: 'SYS' }, { role: 'user', content: 'question' }];
+const USER = [
+  { role: 'system', content: 'SYS' },
+  { role: 'user', content: 'question' },
+];
 
 beforeEach(() => {
   clearLinkCheckCache();
