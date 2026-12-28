@@ -1,3 +1,5 @@
+@AGENTS.md
+
 When creating a new JavaScript file, always start with the following license header, or equivalent if the file is YAML or Dockerfile.
 
 ```javascript
