@@ -42,6 +42,23 @@ export async function waitForMetadataReady(metadata, timeoutMs = 2000) {
 }
 
 /**
+ * The link check part of the `[citations]` line (AI-227). `unknown` is the
+ * fail-open count: sources kept because their check could not finish.
+ *
+ * @param {Object} [linkCheck] - metadata.link_check
+ * @returns {string}
+ */
+function formatLinkCheck(linkCheck) {
+  if (!linkCheck) return '';
+  const { checked, dead, unknown, denylisted, regenerated, ms, error } = linkCheck;
+  return (
+    ` checked=${checked} dead=${dead} unknown=${unknown} denylisted=${denylisted}` +
+    ` regenerated=${regenerated} link_check_ms=${ms}` +
+    (error ? ' link_check_error=true' : '')
+  );
+}
+
+/**
  * Log the `[citations]` telemetry line for a finalized answer.
  *
  * @param {Object} logger - Bolt logger
@@ -51,7 +68,8 @@ export function logCitationTelemetry(logger, metadata) {
   if (!metadata) return;
   logger.info(
     `[citations] state=${metadata.finalize_state} sources=${metadata.sources?.length ?? 0}` +
-      (metadata.grounding ? ` grounding=${metadata.grounding}` : ''),
+      (metadata.grounding ? ` grounding=${metadata.grounding}` : '') +
+      formatLinkCheck(metadata.link_check),
   );
 }
 
