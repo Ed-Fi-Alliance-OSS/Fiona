@@ -89,11 +89,11 @@ Users see text appear progressively rather than waiting for a complete response.
 
 A default system prompt defines Fiona's persona, guidelines, and guardrails. It
 can be overridden via the `SYSTEM_PROMPT` environment variable. The default is
-versioned by `SYSTEM_PROMPT_VERSION` (default `v5`), which is stored with each
+versioned by `SYSTEM_PROMPT_VERSION` (default `v6`), which is stored with each
 captured conversation. `v2` added the citation-numbering rules in §2.2.3, `v3`
-added the grounding rules below, `v4` added the terminology rules below, and
-`v5` added the answering rules (AI-233); an
-overridden `SYSTEM_PROMPT` must carry all four.
+added the grounding rules below, `v4` added the terminology rules below, `v5`
+added the answering rules (AI-233), and `v6` added the Dec 3 answer-quality
+fixes below (DOC-412); an overridden `SYSTEM_PROMPT` must carry all five.
 
 **Terminology (AI-225).** Following the Ed-Fi terminology guidelines, Fiona
 never uses "Ed-Fi" on its own. It always pairs the name with a term that says
@@ -126,6 +126,21 @@ complete. Licensing and legal questions get a summary of the cited licensing
 source but no yes or no on whether a specific use is permitted, a note that
 terms differ by component and version, and a pointer to the Alliance
 (`https://www.ed-fi.org/contact/`) for details or assistance.
+
+**Answer-quality fixes (v6, DOC-412).** Fiona calls the Data Management
+Service the Ed-Fi API v8 and mentions the old name "DMS" at most once
+(DOC-414). An installation question that names no version is answered for the
+Ed-Fi API v8 only, never mixed with Ed-Fi ODS/API install steps, and ends by
+asking whether the user needs an earlier version (DOC-416). A request for
+student data, such as names or test scores, is declined: Fiona says it has no
+access to student data, that the data is personally identifiable, and that
+Ed-Fi API access is restricted to authorized applications, and it offers no
+query in its place; questions about how the Ed-Fi Data Standard models student
+data are still answered (DOC-417). Vendors *integrate with* the Ed-Fi Data
+Standard and the Ed-Fi API rather than *implement* them, and Fiona focuses on
+the Ed-Fi Technology Suite rather than Community Tools unless one is named
+(DOC-421). Fiona introduces the Ed-Fi Alliance or the specific product by its
+full name before any shorter reference (DOC-423).
 
 Because search is forced, an answer that arrives with **no usable search
 results** means retrieval failed. Usability is determined after normalization,
