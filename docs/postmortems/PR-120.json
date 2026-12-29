@@ -1,0 +1,74 @@
+{
+  "schemaVersion": 2,
+  "prNumber": 120,
+  "title": "[AI-227] Drop dead citations and rewrite answers that relied on them",
+  "state": "merged",
+  "jiraKey": "AI-227",
+  "authorKind": "human",
+  "stats": {
+    "additions": 3583,
+    "deletions": 447,
+    "changedFiles": 34,
+    "commits": 100,
+    "reviewCycles": 1,
+    "reviewComments": 7,
+    "timeToFirstGreenCiMinutes": 131146,
+    "timeToMergeMinutes": 137730,
+    "ciRuns": {
+      "total": 13,
+      "failed": 1,
+      "cancelled": 2
+    },
+    "ciFailures": {
+      "lint": 0,
+      "test": 1,
+      "build": 0,
+      "other": 0
+    },
+    "ciSkipped": {
+      "lint": 0,
+      "test": 0,
+      "build": 0
+    }
+  },
+  "changeShape": {
+    "languages": {
+      "md": 5,
+      "sample": 1,
+      "js": 28
+    },
+    "testToSourceRatio": 1.15,
+    "docsTouched": true,
+    "depsManifestTouched": false
+  },
+  "signal": {
+    "commentClasses": {
+      "nit": 1,
+      "correctness": 2,
+      "rework": 4
+    },
+    "followupCommits": {
+      "fix": 33,
+      "feature": 0
+    },
+    "reworkAfterReview": true
+  },
+  "participants": [
+    {
+      "role": "author",
+      "kind": "human",
+      "association": "AUTHOR"
+    },
+    {
+      "role": "bot-reviewer",
+      "kind": "other-bot",
+      "association": "CONTRIBUTOR"
+    },
+    {
+      "role": "human-reviewer",
+      "kind": "human",
+      "association": "CONTRIBUTOR"
+    }
+  ],
+  "capturedAt": "2026-12-29T15:00:31.840Z"
+}
