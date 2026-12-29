@@ -991,6 +991,10 @@ describe('callLLM returns botText alongside metadata', () => {
       expect(section).toMatch(/Do not offer a query/);
       // Modeling and authorized-application questions must still be answered.
       expect(section).toMatch(/still in scope/);
+      // Only student records and private data are off limits. Public facts about a school or district, such as
+      // the sourced implementation status High-Risk Topics allows, must not be forbidden here.
+      expect(section).toMatch(/records about any student, or other private data held by a school or district/);
+      expect(section).not.toMatch(/about any student, school, or district/);
     });
 
     it('says vendors integrate, skips Community Tools, and introduces the Ed-Fi Alliance first (DOC-421, DOC-423)', async () => {
