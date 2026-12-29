@@ -1,0 +1,73 @@
+{
+  "schemaVersion": 2,
+  "prNumber": 155,
+  "title": "[DOC-412] Prompt v6: Dec 3 answer-quality fixes (DOC-414, 416, 417, 421, 423)",
+  "state": "merged",
+  "jiraKey": "DOC-412",
+  "authorKind": "human",
+  "stats": {
+    "additions": 105,
+    "deletions": 67,
+    "changedFiles": 3,
+    "commits": 4,
+    "reviewCycles": 1,
+    "reviewComments": 3,
+    "timeToFirstGreenCiMinutes": 223,
+    "timeToMergeMinutes": 1650,
+    "ciRuns": {
+      "total": 5,
+      "failed": 0,
+      "cancelled": 0
+    },
+    "ciFailures": {
+      "lint": 0,
+      "test": 0,
+      "build": 0,
+      "other": 0
+    },
+    "ciSkipped": {
+      "lint": 0,
+      "test": 0,
+      "build": 0
+    }
+  },
+  "changeShape": {
+    "languages": {
+      "js": 2,
+      "md": 1
+    },
+    "testToSourceRatio": 1,
+    "docsTouched": true,
+    "depsManifestTouched": false
+  },
+  "signal": {
+    "commentClasses": {
+      "nit": 1,
+      "correctness": 1,
+      "rework": 1
+    },
+    "followupCommits": {
+      "fix": 0,
+      "feature": 0
+    },
+    "reworkAfterReview": false
+  },
+  "participants": [
+    {
+      "role": "author",
+      "kind": "human",
+      "association": "AUTHOR"
+    },
+    {
+      "role": "bot-reviewer",
+      "kind": "other-bot",
+      "association": "CONTRIBUTOR"
+    },
+    {
+      "role": "human-reviewer",
+      "kind": "human",
+      "association": "CONTRIBUTOR"
+    }
+  ],
+  "capturedAt": "2026-12-29T22:56:16.674Z"
+}
