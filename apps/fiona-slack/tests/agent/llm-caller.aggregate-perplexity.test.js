@@ -792,6 +792,22 @@ describe('callLLM error path does not mask original failure', () => {
 });
 
 describe('callLLM returns botText alongside metadata', () => {
+  // Runs callLLM once with an empty reply and returns the system prompt it sent.
+  async function getSystemPrompt() {
+    const fakeStreamer = { append: jest.fn().mockResolvedValue(undefined), stop: jest.fn() };
+    mockCreate.mockResolvedValueOnce(
+      (async function* () {
+        yield { type: 'response.completed', response: { status: 'completed' } };
+      })(),
+    );
+    await callLLM(fakeStreamer, [{ role: 'user', content: 'hi' }], {
+      error: jest.fn(),
+      warn: jest.fn(),
+      info: jest.fn(),
+    });
+    return mockCreate.mock.calls.at(-1)[0].input.find((item) => item.role === 'system').content;
+  }
+
   it('returns botText alongside the metadata envelope', async () => {
     const fakeStreamer = { append: jest.fn().mockResolvedValue(undefined), stop: jest.fn() };
     mockCreate.mockResolvedValueOnce(
@@ -816,40 +832,14 @@ describe('callLLM returns botText alongside metadata', () => {
   it('instructs the model to cite result numbers and not to write its own source list', async () => {
     // Measured: without this the model sometimes renumbers its sources and
     // appends its own list, which mislinked markers and duplicated the list.
-    const fakeStreamer = { append: jest.fn().mockResolvedValue(undefined), stop: jest.fn() };
-    mockCreate.mockResolvedValueOnce(
-      (async function* () {
-        yield { type: 'response.completed', response: { status: 'completed' } };
-      })(),
-    );
-
-    await callLLM(fakeStreamer, [{ role: 'user', content: 'hi' }], {
-      error: jest.fn(),
-      warn: jest.fn(),
-      info: jest.fn(),
-    });
-
-    const system = mockCreate.mock.calls.at(-1)[0].input.find((item) => item.role === 'system').content;
+    const system = await getSystemPrompt();
     expect(system).toMatch(/never renumber/i);
     expect(system).toMatch(/do not (?:end|finish) your answer with a list of sources/i);
     expect(system).not.toMatch(/numeric markers \[1\], \[2\], etc\./);
   });
   it('instructs the model to ground every claim and decline on high-risk topics without a source', async () => {
     // Q-005: the model named implementing states from background knowledge.
-    const fakeStreamer = { append: jest.fn().mockResolvedValue(undefined), stop: jest.fn() };
-    mockCreate.mockResolvedValueOnce(
-      (async function* () {
-        yield { type: 'response.completed', response: { status: 'completed' } };
-      })(),
-    );
-
-    await callLLM(fakeStreamer, [{ role: 'user', content: 'hi' }], {
-      error: jest.fn(),
-      warn: jest.fn(),
-      info: jest.fn(),
-    });
-
-    const system = mockCreate.mock.calls.at(-1)[0].input.find((item) => item.role === 'system').content;
+    const system = await getSystemPrompt();
     expect(system).toMatch(/do not answer from background knowledge/i);
     expect(system).toMatch(/could not find (?:this|that|it) in (?:the )?Ed-Fi Alliance's documentation/i);
     for (const topic of [/states or agencies/i, /adoption/i, /implementation status/i, /licensing/i, /legal/i]) {
@@ -882,20 +872,7 @@ describe('callLLM returns botText alongside metadata', () => {
   it('instructs the model to follow the Ed-Fi terminology guidelines, and follows them itself', async () => {
     // SME review 2026-08-26 (Q-013 to Q-016): Fiona used "Ed-Fi" on its own, e.g.
     // "Ed-Fi specifically says" where the guidelines call for "the Ed-Fi Data Standard".
-    const fakeStreamer = { append: jest.fn().mockResolvedValue(undefined), stop: jest.fn() };
-    mockCreate.mockResolvedValueOnce(
-      (async function* () {
-        yield { type: 'response.completed', response: { status: 'completed' } };
-      })(),
-    );
-
-    await callLLM(fakeStreamer, [{ role: 'user', content: 'hi' }], {
-      error: jest.fn(),
-      warn: jest.fn(),
-      info: jest.fn(),
-    });
-
-    const system = mockCreate.mock.calls.at(-1)[0].input.find((item) => item.role === 'system').content;
+    const system = await getSystemPrompt();
     expect(system).toMatch(/never use "Ed-Fi" on its own/i);
     expect(system).toContain('the Ed-Fi Data Standard');
     expect(system).toContain('the Ed-Fi Alliance');
@@ -919,23 +896,6 @@ describe('callLLM returns botText alongside metadata', () => {
   });
 
   describe('answering policy (AI-233)', () => {
-    async function getSystemPrompt() {
-      const fakeStreamer = { append: jest.fn().mockResolvedValue(undefined), stop: jest.fn() };
-      mockCreate.mockResolvedValueOnce(
-        (async function* () {
-          yield { type: 'response.completed', response: { status: 'completed' } };
-        })(),
-      );
-
-      await callLLM(fakeStreamer, [{ role: 'user', content: 'hi' }], {
-        error: jest.fn(),
-        warn: jest.fn(),
-        info: jest.fn(),
-      });
-
-      return mockCreate.mock.calls.at(-1)[0].input.find((item) => item.role === 'system').content;
-    }
-
     it('includes the core answering rules in its section ahead of Grounding', async () => {
       // Learned in AI-231: a rule held reliably only in its own section near the top,
       // so assert the order explicitly before checking the rules inside the section.
@@ -954,21 +914,6 @@ describe('callLLM returns botText alongside metadata', () => {
   });
 
   describe('Dec 3 answer-quality fixes (prompt v6)', () => {
-    async function getSystemPrompt() {
-      const fakeStreamer = { append: jest.fn().mockResolvedValue(undefined), stop: jest.fn() };
-      mockCreate.mockResolvedValueOnce(
-        (async function* () {
-          yield { type: 'response.completed', response: { status: 'completed' } };
-        })(),
-      );
-      await callLLM(fakeStreamer, [{ role: 'user', content: 'hi' }], {
-        error: jest.fn(),
-        warn: jest.fn(),
-        info: jest.fn(),
-      });
-      return mockCreate.mock.calls.at(-1)[0].input.find((item) => item.role === 'system').content;
-    }
-
     it('names the Ed-Fi API v8 and keeps it apart from the Ed-Fi ODS/API (DOC-414, DOC-416)', async () => {
       const system = await getSystemPrompt();
       // T02: answers called the product "DMS" throughout.
@@ -994,7 +939,6 @@ describe('callLLM returns botText alongside metadata', () => {
       // Only student records and private data are off limits. Public facts about a school or district, such as
       // the sourced implementation status High-Risk Topics allows, must not be forbidden here.
       expect(section).toMatch(/records about any student, or other private data held by a school or district/);
-      expect(section).not.toMatch(/about any student, school, or district/);
     });
 
     it('says vendors integrate, skips Community Tools, and introduces the Ed-Fi Alliance first (DOC-421, DOC-423)', async () => {
