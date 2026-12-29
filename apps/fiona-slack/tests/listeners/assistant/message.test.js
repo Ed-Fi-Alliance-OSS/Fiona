@@ -33,6 +33,7 @@ jest.unstable_mockModule('../../../src/agent/llm-caller.js', () => ({
   handleMetadataTimeout: jest.fn(),
   searchForSources: jest.fn().mockResolvedValue([]),
   LLM_MODEL: 'sonar-pro',
+  REWRITE_STATUS: 'double-checking sources...',
   SYSTEM_PROMPT_VERSION: 'v1',
   CITATION_POLICY: {
     METADATA_WAIT_TIMEOUT_MS: 2000,
@@ -163,7 +164,9 @@ describe('message (assistant thread handler)', () => {
     expect(mockSay).toHaveBeenCalledTimes(1);
     expect(mockSay.mock.calls[0][0]).toContain("I'm Fiona");
     // Ed-Fi terminology guidelines (AI-225): never "Ed-Fi" on its own.
-    expect(mockSay.mock.calls[0][0]).toContain("the Ed-Fi Data Standard, the Ed-Fi Technology Suite, or the Ed-Fi Alliance's documentation");
+    expect(mockSay.mock.calls[0][0]).toContain(
+      "the Ed-Fi Data Standard, the Ed-Fi Technology Suite, or the Ed-Fi Alliance's documentation",
+    );
     expect(callLLM).not.toHaveBeenCalled();
   });
 
@@ -182,7 +185,9 @@ describe('message (assistant thread handler)', () => {
     expect(mockSay).toHaveBeenCalledTimes(1);
     expect(mockSay.mock.calls[0][0]).toContain("I'm Fiona");
     // Ed-Fi terminology guidelines (AI-225): never "Ed-Fi" on its own.
-    expect(mockSay.mock.calls[0][0]).toContain("the Ed-Fi Data Standard, the Ed-Fi Technology Suite, or the Ed-Fi Alliance's documentation");
+    expect(mockSay.mock.calls[0][0]).toContain(
+      "the Ed-Fi Data Standard, the Ed-Fi Technology Suite, or the Ed-Fi Alliance's documentation",
+    );
     expect(callLLM).not.toHaveBeenCalled();
   });
 
@@ -201,7 +206,9 @@ describe('message (assistant thread handler)', () => {
     expect(mockSay).toHaveBeenCalledTimes(1);
     expect(mockSay.mock.calls[0][0]).toContain("I'm Fiona");
     // Ed-Fi terminology guidelines (AI-225): never "Ed-Fi" on its own.
-    expect(mockSay.mock.calls[0][0]).toContain("the Ed-Fi Data Standard, the Ed-Fi Technology Suite, or the Ed-Fi Alliance's documentation");
+    expect(mockSay.mock.calls[0][0]).toContain(
+      "the Ed-Fi Data Standard, the Ed-Fi Technology Suite, or the Ed-Fi Alliance's documentation",
+    );
     expect(callLLM).not.toHaveBeenCalled();
   });
 
@@ -220,7 +227,9 @@ describe('message (assistant thread handler)', () => {
     expect(mockSay).toHaveBeenCalledTimes(1);
     expect(mockSay.mock.calls[0][0]).toContain("I'm Fiona");
     // Ed-Fi terminology guidelines (AI-225): never "Ed-Fi" on its own.
-    expect(mockSay.mock.calls[0][0]).toContain("the Ed-Fi Data Standard, the Ed-Fi Technology Suite, or the Ed-Fi Alliance's documentation");
+    expect(mockSay.mock.calls[0][0]).toContain(
+      "the Ed-Fi Data Standard, the Ed-Fi Technology Suite, or the Ed-Fi Alliance's documentation",
+    );
     expect(callLLM).not.toHaveBeenCalled();
   });
 
@@ -239,7 +248,9 @@ describe('message (assistant thread handler)', () => {
     expect(mockSay).toHaveBeenCalledTimes(1);
     expect(mockSay.mock.calls[0][0]).toContain("I'm Fiona");
     // Ed-Fi terminology guidelines (AI-225): never "Ed-Fi" on its own.
-    expect(mockSay.mock.calls[0][0]).toContain("the Ed-Fi Data Standard, the Ed-Fi Technology Suite, or the Ed-Fi Alliance's documentation");
+    expect(mockSay.mock.calls[0][0]).toContain(
+      "the Ed-Fi Data Standard, the Ed-Fi Technology Suite, or the Ed-Fi Alliance's documentation",
+    );
     expect(callLLM).not.toHaveBeenCalled();
   });
 
@@ -549,6 +560,38 @@ describe('message (assistant thread handler)', () => {
     });
 
     expect(mockLogger.info).toHaveBeenCalledWith(expect.stringContaining('grounding=declined_no_results'));
+  });
+
+  it('shows a status during a rewrite, and logs and captures the link-check outcome', async () => {
+    // The handler shows a status while the rewrite runs.
+    callLLM.mockImplementationOnce(async (_streamer, _prompts, _logger, options) => {
+      await options.onRewrite();
+      return {
+        metadata: {
+          finalize_state: 'ready_to_finalize',
+          sources: [{ url: 'https://a.com' }],
+          source_index_map: { 'https://a.com': 1 },
+          grounding: 'regenerated_dead_sources',
+          link_check: { checked: 3, dead: 2, unknown: 0, denylisted: 0, regenerated: true, ms: 40 },
+        },
+        botText: 'rewritten',
+        systemPromptVersion: 'v3',
+      };
+    });
+
+    await messageHandler({
+      client: mockClient,
+      context: mockContext,
+      logger: mockLogger,
+      message: mockMessage,
+      say: mockSay,
+      setStatus: mockSetStatus,
+    });
+
+    expect(mockLogger.info).toHaveBeenCalledWith(
+      expect.stringContaining('checked=3 dead=2 unknown=0 denylisted=0 regenerated=true link_check_ms=40'),
+    );
+    expect(mockLogger.info).toHaveBeenCalledWith(expect.stringContaining('grounding=regenerated_dead_sources'));
   });
 
   it('calls finalizeMetadataEnvelope after streamer.stop', async () => {

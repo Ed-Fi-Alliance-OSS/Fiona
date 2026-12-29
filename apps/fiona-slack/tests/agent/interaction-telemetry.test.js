@@ -577,6 +577,37 @@ describe('logCitationTelemetry', () => {
     );
   });
 
+  it('adds the link-check outcome when the check ran', () => {
+    const logger = { info: jest.fn() };
+
+    logCitationTelemetry(logger, {
+      finalize_state: 'READY_TO_FINALIZE',
+      sources: [{}],
+      grounding: 'regenerated_dead_sources',
+      link_check: { checked: 15, dead: 2, unknown: 1, denylisted: 0, regenerated: true, ms: 3 },
+    });
+
+    expect(logger.info).toHaveBeenCalledWith(
+      '[citations] state=READY_TO_FINALIZE sources=1 grounding=regenerated_dead_sources' +
+        ' checked=15 dead=2 unknown=1 denylisted=0 regenerated=true link_check_ms=3',
+    );
+  });
+
+  it('flags a link check that failed open', () => {
+    const logger = { info: jest.fn() };
+
+    logCitationTelemetry(logger, {
+      finalize_state: 'READY_TO_FINALIZE',
+      sources: [{}],
+      link_check: { checked: 0, dead: 0, unknown: 0, denylisted: 1, regenerated: false, ms: 1, error: true },
+    });
+
+    expect(logger.info).toHaveBeenCalledWith(
+      '[citations] state=READY_TO_FINALIZE sources=1' +
+        ' checked=0 dead=0 unknown=0 denylisted=1 regenerated=false link_check_ms=1 link_check_error=true',
+    );
+  });
+
   it('logs nothing without metadata', () => {
     const logger = { info: jest.fn() };
 

@@ -404,7 +404,9 @@ describe('buildHelpText (all features on)', () => {
     expect(buildHelpText()).toMatch(/^ask <question>\s+Ask a question about the Ed-Fi Technology Suite$/m);
     expect(buildHelpText()).toMatch(/^search <query>\s+Search the Ed-Fi Alliance's documentation$/m);
     expect(buildHelpText()).toContain('the Ed-Fi Data Standard');
-    expect(buildHelpText()).toContain('reference documentation for the Ed-Fi Data Standard and Ed-Fi Technology Suite.');
+    expect(buildHelpText()).toContain(
+      'reference documentation for the Ed-Fi Data Standard and Ed-Fi Technology Suite.',
+    );
     expect(buildHelpText()).not.toMatch(/Ed-Fi (?:technology|community)\b/);
   });
 
